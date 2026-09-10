@@ -4,7 +4,7 @@
  */
 import { untilAborted } from "@oh-my-pi/pi-utils";
 import { getOrCreateClient, notifySaved, sendRequest, syncContent } from "../../lsp/client";
-import { applyTextEditsToString } from "../../lsp/edits";
+import { applyFormattedEdits } from "../../lsp/edits";
 import { resolveFormatOptions } from "../../lsp/format-options";
 import type { Diagnostic, LinterClient, LspClient, ServerConfig, TextEdit } from "../../lsp/types";
 import { fileToUri } from "../../lsp/uri";
@@ -41,7 +41,12 @@ export class LspLinterClient implements LinterClient {
 			textDocument: { uri },
 			options: resolveFormatOptions(filePath, content),
 		})) as TextEdit[] | null;
-		return !edits || edits.length === 0 ? content : applyTextEditsToString(content, edits);
+
+		if (!edits || edits.length === 0) {
+			return content;
+		}
+
+		return applyFormattedEdits(content, edits);
 	}
 
 	async lint(filePath: string, signal?: AbortSignal): Promise<Diagnostic[]> {
