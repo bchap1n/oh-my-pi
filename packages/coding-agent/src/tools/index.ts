@@ -1,5 +1,6 @@
 export * from "./registry";
 export * from "./special-tools";
+import { loadPowerShellTool } from "./powershell";
 export * from "../edit";
 export * from "../goals";
 export * from "../lsp";
