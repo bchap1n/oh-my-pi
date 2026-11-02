@@ -1,6 +1,50 @@
 export * from "./registry";
 export * from "./special-tools";
 import { loadPowerShellTool } from "./powershell";
+import { wrapToolWithMetaNotice } from "./output-meta";
+import { ReadTool } from "./read";
+import { type PlanProposalHandler, specialToolCommands } from "./resolve";
+import { SecurityScanTool } from "./security-scan";
+import { supportsExternalThinking, ThinkTool } from "./think";
+import { TodoTool } from "./todo";
+import { WriteTool } from "./write";
+import { WaitTool } from "./wait";
+import { isMountableAsToolCommand, resolveToolCommand, type ToolCommandState } from "./tool-commands";
+import { YieldTool } from "./yield";
+import { PROPOSE_COMMAND_NAME, REJECT_COMMAND_NAME, RESOLVE_COMMAND_NAME } from "./details/resolve";
+import { REPORT_ISSUE_COMMAND_NAME } from "./report-issue-command";
+import {
+	cfgAskEnabled,
+	cfgAstEditEnabled,
+	cfgAstGrepEnabled,
+	cfgAsyncEnabled,
+	cfgCheckpointEnabled,
+	cfgDebugEnabled,
+	cfgGithubEnabled,
+	cfgGitlabEnabled,
+	cfgGlobEnabled,
+	cfgGrepEnabled,
+	cfgLaunchEnabled,
+	cfgSecurityEnabled,
+	cfgTodoEnabled,
+	cfgToolsCommands,
+	cfgWebSearchEnabled,
+	cfgPowerShellEnabled,
+} from "./settings";
+import { cfgAutolearnEnabled } from "../autolearn/settings";
+import { cfgBashEnabled } from "../exec/settings";
+import { cfgEditMode } from "../edit/settings";
+import { cfgCompactionExperimentalContextManagement } from "../session/context-settings";
+import { cfgPythonInterpreter } from "../eval/settings";
+import { cfgExternalThinking } from "../session/settings";
+import { cfgGoalEnabled } from "../goals/settings";
+import { cfgLspEnabled } from "../lsp/settings";
+import { cfgMemoryBackend } from "../memory-backend/settings";
+import { cfgTaskMaxRecursionDepth } from "../task/settings";
+import type { RawSseDebugBuffer } from "../debug/raw-sse-buffer";
+import type { StructuredSubagentSchemaMode } from "../task/task-details";
+import type { TodoPhase } from "./details/todo";
+
 export * from "../edit";
 export * from "../goals";
 export * from "../lsp";
