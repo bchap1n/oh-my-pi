@@ -118,7 +118,9 @@ describe("interactive /mcp test", () => {
 	});
 
 	it("treats an abort landing during manager sync as a completed test", async () => {
-		connectSucceeds();
+		const { connection } = connectSucceeds();
+		connection.era = "modern";
+		connection.protocolVersion = "2026-07-28";
 		const syncStarted = Promise.withResolvers<void>();
 		const syncGate = Promise.withResolvers<void>();
 		const { controller, ctx, pressEsc } = createController({
