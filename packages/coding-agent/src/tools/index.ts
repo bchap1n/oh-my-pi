@@ -1,6 +1,5 @@
 export * from "./registry";
 export * from "./special-tools";
-import { loadPowerShellTool } from "./powershell";
 import { wrapToolWithMetaNotice } from "./output-meta";
 import { ReadTool } from "./read";
 import { type PlanProposalHandler, specialToolCommands } from "./resolve";
