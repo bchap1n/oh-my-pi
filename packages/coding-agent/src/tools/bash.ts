@@ -1149,6 +1149,13 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 			canManageServices: canManageServices(this.session),
 			hasMcpMount: this.#mcpEnabled,
 			hasPty: this.#ptyAvailable || this.#launchEnabled,
+			// `isToolActive` only covers top-level tools; `powershell` is
+			// discoverable and usually mounted under `xd://` instead, where the
+			// routing hint matters most.
+			hasPowerShell:
+				this.session.isToolActive?.("powershell") === true ||
+				this.session.xdev?.mountedNames.has("powershell") === true,
+			powerShellMounted: this.session.xdev?.mountedNames.has("powershell") === true,
 			// The embedded shell's session env is the shell config env (see bash-executor).
 			builtins: shellBuiltins(shellConfig.env),
 		});
