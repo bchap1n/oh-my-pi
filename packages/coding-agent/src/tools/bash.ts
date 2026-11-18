@@ -1154,8 +1154,7 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 			// routing hint matters most.
 			hasPowerShell:
 				this.session.isToolActive?.("powershell") === true ||
-				this.session.xdev?.mountedNames.has("powershell") === true,
-			powerShellMounted: this.session.xdev?.mountedNames.has("powershell") === true,
+				this.session.toolCommands?.mountedNames.has("powershell") === true,
 			// The embedded shell's session env is the shell config env (see bash-executor).
 			builtins: shellBuiltins(shellConfig.env),
 		});
