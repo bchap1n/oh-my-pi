@@ -1370,7 +1370,7 @@ export async function isolateDaemonForSmokeTest(): Promise<() => Promise<void>> 
 			else process.env[DAEMON_DIR_ENV] = previousDir;
 			if (previousTcp !== undefined) process.env[DAEMON_TCP_ENV] = previousTcp;
 		}
-		await fs.rm(root, { recursive: true, force: true });
+		await removeWithRetries(root);
 	};
 }
 
