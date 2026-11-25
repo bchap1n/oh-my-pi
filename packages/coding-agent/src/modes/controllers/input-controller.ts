@@ -1615,7 +1615,8 @@ export class InputController {
 				this.ctx.isBtwFocused &&
 				!text.startsWith("/") &&
 				!text.startsWith("!") &&
-				parsePythonCommandInput(text) === undefined
+				parsePythonCommandInput(text) === undefined &&
+				parsePowerShellCommandInput(text) === undefined
 			) {
 				if (text || richText?.length)
 					await this.#submitBtwFollowUp(
