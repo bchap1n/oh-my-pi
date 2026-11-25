@@ -4034,7 +4034,15 @@ export class InteractiveMode implements InteractiveModeContext {
 	updateEditorBorderColor(): void {
 		const accentEnabled = !isSettingsInitialized() || cfgStatusLineSessionAccent.get(settings) !== false;
 		const sessionName = accentEnabled ? this.sessionManager.getSessionName() : undefined;
-		const inputMode = this.isBashMode ? "bash" : this.isPowerShellMode ? "powershell" : this.isPythonMode ? "python" : this.isBtwMode ? "btw" : undefined;
+		const inputMode = this.isBashMode
+			? "bash"
+			: this.isPowerShellMode
+				? "powershell"
+				: this.isPythonMode
+					? "python"
+					: this.isBtwMode
+						? "btw"
+						: undefined;
 		const color = composerBorderColor({
 			inputMode,
 			vimMode: this.composer.vimMode(),
