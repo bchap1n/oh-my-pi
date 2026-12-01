@@ -16,6 +16,7 @@ const TEST_ADAPTER: DapResolvedAdapter = {
 	attachDefaults: { request: "attach", type: "pwa-node" },
 	connectMode: "tcp",
 	acceptsDirectoryProgram: false,
+	detached: false,
 };
 
 const fake = (options: FakeDapOptions = {}) => new FakeDapClient({ stopOnLaunch: true, ...options });

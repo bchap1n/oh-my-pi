@@ -98,7 +98,7 @@ it("rejects pending DAP work and terminates an adapter with invalid framing", as
 		}
 		await expect(client.sendRequest("threads", {})).rejects.toThrow(/not running/);
 		await withTimeout(
-			client.proc.exited.catch(() => {}),
+			client.proc.exited.catch(() => { }),
 			5_000,
 			"Malformed adapter remained alive",
 		);
@@ -212,7 +212,7 @@ server.stop();
 	});
 
 	it("times out promptly without an unhandled rejection when the stdin flush is wedged (#4233)", async () => {
-		const writeSink = { write: () => 0, flush: () => new Promise<number>(() => {}) };
+		const writeSink = { write: () => 0, flush: () => new Promise<number>(() => { }) };
 		const client = new DapClient(TEST_ADAPTER, process.cwd(), fakeDapProc(), {
 			readable: new ReadableStream<Uint8Array>(),
 			writeSink,
@@ -440,6 +440,25 @@ describe("DebugTool launch validation", () => {
 		);
 		cfgDebugEnabled.override(settings, false);
 		expect(DebugTool.createIf(session)).toBeNull();
+	});
+
+	it("maps the launch program to the PSES 'script' key for the powershell adapter", async () => {
+		// PSES has no `program` launch concept; without `script` the debuggee runs
+		// in a REPL-shaped session and any breakpoint never binds before exit.
+		selectAdapter({
+			kind: "adapter",
+			adapter: {
+				...TEST_ADAPTER,
+				name: "powershell",
+				command: "pwsh",
+				resolvedCommand: "pwsh",
+				launchDefaults: { request: "launch", stopOnEntry: false },
+			},
+		});
+		const { cwd, tool } = await debugTool({ "task.ps1": "Write-Host 'hi'\n" });
+		const opts = await capturedLaunch(tool, { program: "task.ps1", adapter: "powershell" });
+		expect(opts.adapter.name).toBe("powershell");
+		expect(opts.extraLaunchArguments).toEqual({ script: path.join(cwd, "task.ps1") });
 	});
 
 	it("passes dlv debug mode for package directories and exec mode for compiled binaries", async () => {
