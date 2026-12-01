@@ -62,6 +62,11 @@ const MAX_FRAME_BYTES: usize = 64 * 1024 * 1024;
 /// (mirrors `shell`'s bridge queue; see #4078).
 const CHUNK_QUEUE_CHUNKS: usize = 64;
 
+/// Upper bound on `HostCore::seen_descendants` between reaps. Handles pin the
+/// pids they name, so a host that runs thousands of execs must not keep every
+/// child it ever saw.
+const SEEN_DESCENDANTS_CAP: usize = 512;
+
 /// Largest single payload handed to the JS `on_chunk` callback.
 const MAX_BATCH_BYTES: usize = 64 * 1024;
 const INITIAL_BATCH_CAP: usize = 8 * 1024;
@@ -205,11 +210,13 @@ pub struct PsRunResult {
 /// `core_process::Process::children()`/`descendants()` walk can never find —
 /// once an intermediate process exits, Windows drops its process-table entry
 /// entirely and does not reparent orphaned children to anything discoverable
-/// from the root. Any process created (directly or transitively) by a job
-/// member automatically joins the same job unless it opts out with
-/// `CREATE_BREAKAWAY_FROM_JOB`, so `TerminateJobObject` reaches the whole
-/// tree regardless of how many intermediates have already died — the
-/// Windows analogue of the POSIX process-group kill above. Declared as raw
+/// from the root. A process created by a job member normally joins the same
+/// job, so `TerminateJobObject` reaches the tree regardless of how many
+/// intermediates have already died — the Windows analogue of the POSIX
+/// process-group kill above. Membership is not universal in practice: the
+/// PowerShell 7 sidecar on Windows 11 has produced children that never joined
+/// the job, which is why `HostCore::seen_descendants` samples the tree while
+/// each exec runs instead of trusting the job alone. Declared as raw
 /// `kernel32` FFI (matching `pi_shell::process`'s convention) rather than
 /// pulling in `windows-sys`'s `Win32_System_JobObjects` feature for four
 /// functions.
@@ -294,6 +301,46 @@ mod win_job {
 	// SAFETY: see the `Send` impl above — same rationale.
 	unsafe impl Sync for JobHandle {}
 
+	/// `CREATE_SUSPENDED`, so the job can be assigned before the first
+	/// instruction runs.
+	pub const CREATE_SUSPENDED: u32 = 0x0000_0004;
+
+	/// Resume a process spawned with `CREATE_SUSPENDED` by pid. The parent's
+	/// handle lacks `PROCESS_SUSPEND_RESUME`, so open a fresh one and use the
+	/// NT `NtResumeProcess`, which resumes every suspended thread at once.
+	pub fn resume_suspended_by_pid(pid: i32) -> std::io::Result<()> {
+		const PROCESS_SUSPEND_RESUME: u32 = 0x0800;
+		// SAFETY: `ntdll` is always loaded in a Windows process; the fn is a
+		// documented NT native API taking one process handle.
+		unsafe extern "system" {
+			#[link_name = "NtResumeProcess"]
+			fn nt_resume_process(handle: isize) -> i32;
+		}
+		#[link(name = "kernel32")]
+		unsafe extern "system" {
+			fn OpenProcess(desired_access: u32, inherit: i32, pid: u32) -> RawHandle;
+		}
+		if pid <= 0 {
+			return Ok(());
+		}
+		// SAFETY: plain call with scalar arguments; the handle is closed below.
+		let handle = unsafe { OpenProcess(PROCESS_SUSPEND_RESUME, 0, pid as u32) };
+		if handle.is_null() {
+			return Err(std::io::Error::last_os_error());
+		}
+		// SAFETY: `handle` is a valid process handle with suspend access.
+		let status = unsafe { nt_resume_process(handle as isize) };
+		// SAFETY: `handle` was opened above and is owned here.
+		unsafe {
+			CloseHandle(handle);
+		}
+		if status >= 0 {
+			Ok(())
+		} else {
+			Err(std::io::Error::from_raw_os_error(status))
+		}
+	}
+
 	impl JobHandle {
 		/// Create an unnamed job object, assign `process_handle` (the pwsh
 		/// sidecar's own process handle) to it, and enable kill-on-close.
@@ -365,7 +412,7 @@ mod win_job {
 		/// descendant, including ones whose immediate parent already exited.
 		pub fn terminate(&self) {
 			// SAFETY: `self.0` is a valid job handle for the lifetime of `self`.
-			unsafe { TerminateJobObject(self.0, 1) };
+			let _ = unsafe { TerminateJobObject(self.0, 1) };
 		}
 	}
 
@@ -402,38 +449,46 @@ struct Config {
 }
 
 struct HostCore {
-	config:         Config,
-	script_path:    PathBuf,
-	pid:            AtomicI32,
-	next_id:        AtomicU32,
+	config:           Config,
+	script_path:      PathBuf,
+	pid:              AtomicI32,
+	next_id:          AtomicU32,
 	/// Id of the in-flight exec (`0` == none); read by `abort`.
-	current_id:     AtomicU32,
-	started:        AtomicBool,
-	req_tx:         mpsc::UnboundedSender<Vec<u8>>,
-	req_rx:         Mutex<Option<mpsc::UnboundedReceiver<Vec<u8>>>>,
-	pending:        Mutex<PendingTable>,
-	process:        Mutex<Option<core_process::Process>>,
+	current_id:       AtomicU32,
+	started:          AtomicBool,
+	req_tx:           mpsc::UnboundedSender<Vec<u8>>,
+	req_rx:           Mutex<Option<mpsc::UnboundedReceiver<Vec<u8>>>>,
+	pending:          Mutex<PendingTable>,
+	process:          Mutex<Option<core_process::Process>>,
 	#[cfg_attr(
 		not(windows),
 		allow(dead_code, reason = "only read by the windows-only kill_windows_job")
 	)]
-	job:            Mutex<Option<PsHostJob>>,
-	ready_tx:       watch::Sender<ReadyState>,
-	ready_rx:       watch::Receiver<ReadyState>,
-	stderr_tail:    Mutex<String>,
+	job:              Mutex<Option<PsHostJob>>,
+	ready_tx:         watch::Sender<ReadyState>,
+	ready_rx:         watch::Receiver<ReadyState>,
+	stderr_tail:      Mutex<String>,
+	/// Descendants of the sidecar observed at the end of each exec, while their
+	/// intermediate parents were usually still alive. Windows drops a dead
+	/// parent's process-table entry, so a grandchild whose wrapper (`cmd /c
+	/// start /b ...`) has exited is unreachable by any later tree walk, and the
+	/// job object cannot cover it when the sidecar's own children do not inherit
+	/// job membership. Each handle pins its process identity, so a recycled pid
+	/// is never signalled.
+	seen_descendants: Mutex<Vec<core_process::Process>>,
 	/// Cancelled to force-kill the sidecar tree: startup timeout, `dispose()`,
 	/// or the JS handle being dropped without `dispose()`.
-	shutdown:       CancellationToken,
+	shutdown:         CancellationToken,
 	/// Cancelled by `supervise` once the sidecar has exited and been reaped.
-	terminated:     CancellationToken,
+	terminated:       CancellationToken,
 	/// Set (and reset) by `supervise` while the stderr pump is running.
 	/// `exec()` uses this to rendezvous with the pump task before draining
 	/// `stderr_tail`, so bytes the OS already delivered to the pipe by the
 	/// time `done` arrives on the unrelated stdout channel aren't dropped
 	/// just because the pump's own read hadn't been scheduled yet.
-	stderr_sync_tx: Mutex<Option<mpsc::UnboundedSender<oneshot::Sender<()>>>>,
+	stderr_sync_tx:   Mutex<Option<mpsc::UnboundedSender<oneshot::Sender<()>>>>,
 	/// Serializes execs: the shared runspace runs one pipeline at a time.
-	exec_lock:      tokio::sync::Mutex<()>,
+	exec_lock:        tokio::sync::Mutex<()>,
 }
 
 impl HostCore {
@@ -442,6 +497,83 @@ impl HostCore {
 			.req_tx
 			.send(frame)
 			.map_err(|_| Error::from_reason("PowerShell host is not running"))
+	}
+
+	/// Record the sidecar's current descendant tree (see `seen_descendants`).
+	/// Keeps the first handle seen per pid. A handle to an exited process is
+	/// kept on purpose: its pid stays reserved while the handle is open, which
+	/// is what makes a later `child_pids_of(pid)` lookup unambiguous, and its
+	/// children may still be running.
+	fn remember_descendants(&self) {
+		let process = self.process.lock().clone();
+		let Some(process) = process else {
+			return;
+		};
+		let live = process.live_descendants();
+		let mut seen = self.seen_descendants.lock();
+		for descendant in live {
+			if !seen.iter().any(|p| p.pid() == descendant.pid()) {
+				seen.push(descendant);
+			}
+		}
+		// A handle pins its pid until dropped, so bound what a long-lived host
+		// accumulates: exited entries go first, oldest first.
+		if seen.len() > SEEN_DESCENDANTS_CAP {
+			let excess = seen.len() - SEEN_DESCENDANTS_CAP;
+			let mut dropped = 0;
+			seen.retain(|process| {
+				if dropped < excess && matches!(process.status(), core_process::ProcessStatus::Exited) {
+					dropped += 1;
+					return false;
+				}
+				true
+			});
+		}
+	}
+
+	/// Terminate every remembered descendant that is still running, together
+	/// with its own subtree, then close the ppid gap for any child whose
+	/// wrapper parent exited before termination: Windows records the dead
+	/// parent's pid on the child, so walking `child_pids_of` from every
+	/// remembered pid (and the sidecar) finds orphans a live tree walk cannot.
+	/// Call from each force-kill path.
+	async fn reap_seen_descendants(&self) {
+		let seen = std::mem::take(&mut *self.seen_descendants.lock());
+		let mut parents: Vec<i32> = seen.iter().map(core_process::Process::pid).collect();
+		parents.push(self.pid.load(Ordering::Relaxed));
+		for descendant in &seen {
+			if matches!(descendant.status(), core_process::ProcessStatus::Running) {
+				let _ = descendant
+					.terminate_tree(false, 0, 5_000, core_cancel::CancelToken::default())
+					.await;
+			}
+		}
+		// The closure through `child_pids_of` is a Windows-only need; POSIX
+		// teardown already covered the tree through the process group.
+		#[cfg(windows)]
+		for _ in 0..8 {
+			let mut fresh: Vec<i32> = Vec::new();
+			for parent in &parents {
+				for child in core_process::child_pids_of(*parent) {
+					if !parents.contains(&child) && !fresh.contains(&child) {
+						fresh.push(child);
+					}
+				}
+			}
+			if fresh.is_empty() {
+				break;
+			}
+			for child in &fresh {
+				if let Some(process) = core_process::Process::from_pid(*child)
+					&& matches!(process.status(), core_process::ProcessStatus::Running)
+				{
+					let _ = process
+						.terminate_tree(false, 0, 5_000, core_cancel::CancelToken::default())
+						.await;
+				}
+			}
+			parents.extend(fresh);
+		}
 	}
 
 	/// Rendezvous with the stderr pump task before draining `stderr_tail`.
@@ -617,6 +749,37 @@ impl HostCore {
 			return Err(err);
 		}
 
+		// Sample the descendant tree while the command runs. A wrapper process
+		// (`cmd /c start /b ...`) can exit in the same millisecond it spawns a
+		// detached grandchild, and once it is gone Windows offers no way back
+		// from the sidecar to that grandchild — only its recorded parent pid
+		// remains. Catching the wrapper alive once is what makes the ppid
+		// closure in `reap_seen_descendants` able to reach the grandchild.
+		#[cfg(windows)]
+		let sampling = Arc::new(AtomicBool::new(true));
+		#[cfg(windows)]
+		let sampler = {
+			let core = Arc::clone(self);
+			let sampling = Arc::clone(&sampling);
+			tokio::spawn(async move {
+				let started = tokio::time::Instant::now();
+				while sampling.load(Ordering::Relaxed) {
+					core.remember_descendants();
+					// Fast commands are the ones whose wrapper processes live for
+					// only a few milliseconds, so sample densely at the start of an
+					// exec and back off once a command outlives its own spawn
+					// helpers.
+					let waited = started.elapsed();
+					let interval = if waited < Duration::from_millis(300) {
+						Duration::from_millis(2)
+					} else {
+						Duration::from_millis(50)
+					};
+					tokio::time::sleep(interval).await;
+				}
+			})
+		};
+
 		// `None` signals the host died before completing; every other path
 		// yields a result and falls through to the shared cleanup below.
 		let outcome = tokio::select! {
@@ -651,6 +814,12 @@ impl HostCore {
 					// stuck pipeline. Kill the sidecar; pools detect the dead
 					// host via `alive` and respawn lazily on the next call.
 					let process = self.process.lock().clone();
+					// Snapshot the full descendant tree BEFORE the kill: the
+					// process table drops entries as they die, and the job
+					// object is best-effort (see `dispose()`'s comment).
+					let descendants = process
+						.as_ref()
+						.map_or_else(Vec::new, core_process::Process::live_descendants);
 					if let Some(process) = process {
 						let _ = process
 							.terminate_tree(true, 0, 5_000, core_cancel::CancelToken::default())
@@ -661,8 +830,16 @@ impl HostCore {
 					// termination never runs either. A background grandchild
 					// this wedged command spawned (e.g. `cmd /c start /b ...`)
 					// would otherwise survive the force-kill on Windows, the
-					// same gap `dispose()`'s force-kill branches close.
+					// same gap `dispose()`'s force-kill branches close. The
+					// pre-kill `descendants` snapshot reaches any descendant
+					// whose wrapper already exited before the kill.
 					self.kill_windows_job();
+					for descendant in descendants {
+						let _ = descendant
+							.terminate_tree(false, 0, 5_000, core_cancel::CancelToken::default())
+							.await;
+					}
+					self.reap_seen_descendants().await;
 					Some(PsRunResult {
 						exit_code:  None,
 						had_errors: true,
@@ -674,6 +851,15 @@ impl HostCore {
 			},
 		};
 
+		#[cfg(windows)]
+		{
+			sampling.store(false, Ordering::Relaxed);
+			// Drop any task still parked on the sleep, then take a final sample
+			// so a wrapper that appeared in the last sampling window is
+			// captured.
+			sampler.abort();
+		}
+		self.remember_descendants();
 		self.abandon(id);
 		// A child spawned by the user's command outside PowerShell's pipeline
 		// with inherited stderr (e.g. a .NET ProcessStartInfo with
@@ -911,6 +1097,7 @@ impl PsHost {
 			ready_tx,
 			ready_rx,
 			stderr_tail: Mutex::new(String::new()),
+			seen_descendants: Mutex::new(Vec::new()),
 			shutdown: CancellationToken::new(),
 			terminated: CancellationToken::new(),
 			stderr_sync_tx: Mutex::new(None),
@@ -1043,7 +1230,7 @@ impl PsHost {
 	pub async fn dispose(&self) -> Result<()> {
 		self.core.close_pending();
 		let process = self.core.process.lock().clone();
-		// Snapshot the root's direct children AND process group id BEFORE
+		// Snapshot the root's FULL descendant tree AND process group id BEFORE
 		// requesting exit: on Unix/macOS, `Process::children()`/`group_id()`
 		// are gated on the root's own live identity and unconditionally
 		// return empty/None once the root is no longer Running, so capturing
@@ -1052,10 +1239,14 @@ impl PsHost {
 		// (`Start-Process`/`ProcessStartInfo`) the command left running
 		// would leak forever even with the reap-on-clean-exit branch below.
 		// This is the only point in `dispose()` where the root is, as far as
-		// we know, still alive.
-		let children_before_exit = process
+		// we know, still alive. The walk is depth-complete on purpose: the
+		// job-object path below is best-effort (a sidecar spawned through an
+		// app-execution alias propagates no job membership to its children),
+		// and a wrapper `cmd.exe` that has already exited by teardown time
+		// hides its ping.exe from any one-level `children()` enumeration.
+		let descendants_before_exit = process
 			.as_ref()
-			.map_or_else(Vec::new, core_process::Process::children);
+			.map_or_else(Vec::new, core_process::Process::live_descendants);
 		let pgid_before_exit = process.as_ref().and_then(core_process::Process::group_id);
 		if let Ok(frame) = encode_frame(&HostRequest::Exit) {
 			let _ = self.core.send(frame);
@@ -1071,47 +1262,44 @@ impl PsHost {
 				// The root never exited within the grace window and had to be
 				// hard-killed. On POSIX, `terminate_tree(group=true)` already
 				// reached the whole process-group-spawned tree (round-4). On
-				// Windows there is no process-group equivalent, so this branch
-				// needs the same job-object termination as the clean-exit
-				// branch below — a session shutdown racing an uncooperative
-				// command must not leave a Windows grandchild behind.
+				// Windows neither the job object nor a live tree walk reaches
+				// every grandchild (see `seen_descendants`), so the recorded
+				// descendants and their ppid closure do the rest — a session
+				// shutdown racing an uncooperative command must not leave a
+				// Windows grandchild behind.
 				self.core.kill_windows_job();
+				self.core.reap_seen_descendants().await;
 			} else {
 				// The root exited within the grace window, but terminate_tree
 				// bails out immediately whenever the root isn't Running — it
 				// would never reap a background child the command left
-				// running when it returned. `children_before_exit` only
-				// covers DIRECT children though: a grandchild left behind by
-				// something like `sh -c 'sleep 30 &'` (the backgrounded job
-				// is `sh`'s child, not the root pwsh's) would still leak,
-				// since `Process::children()` enumerates one level, not the
-				// full descendant tree. Signal the whole process group
-				// directly (round-4 spawns the sidecar as its own group
-				// leader, so pgid == the root's own original pid) — this
-				// reaches every process in the group regardless of depth or
-				// reparenting, and — unlike `terminate_tree`'s group path —
-				// `kill_process_group` has no root-Running gate, so it works
-				// even though the root is already dead by this point. A
-				// no-op on Windows (`group_id()` is always `None` there; no
-				// POSIX process-group equivalent) — `TerminateJobObject` below
-				// covers that platform instead.
+				// running when it returned. Signalling the process group
+				// directly covers every live member regardless of depth
+				// (round-4 spawns the sidecar as its own group leader, so
+				// pgid == the root's own original pid), and — unlike
+				// `terminate_tree`'s group path — `kill_process_group` has no
+				// root-Running gate, so it works even though the root is
+				// already dead by this point. A no-op on Windows
+				// (`group_id()` is always `None` there; no POSIX
+				// process-group equivalent) — `kill_windows_job` and the
+				// remembered-descendant sweep below cover that platform.
 				if let Some(pgid) = pgid_before_exit {
 					let _ = core_process::kill_process_group(pgid, core_process::TERM_SIGNAL);
 					let _ = core_process::kill_process_group(pgid, core_process::KILL_SIGNAL);
 				}
-				// Windows has no process-group equivalent, and `children()`'s
-				// ppid-chain walk can't find a grandchild once its immediate
-				// parent has already exited (the OS drops that process-table
-				// entry entirely rather than reparenting). `TerminateJobObject`
-				// reaches every process the sidecar or any of its descendants
-				// ever spawned, independent of how many intermediates in the
-				// chain have since died — see `win_job` for why.
+				// Windows has no process-group equivalent, and a tree walk
+				// cannot find a grandchild once its immediate parent has
+				// exited. `TerminateJobObject` catches everything that joined
+				// the job, the recorded descendants cover wrappers seen alive
+				// during their exec, and `reap_seen_descendants` closes the
+				// ppid gap for their children.
 				self.core.kill_windows_job();
-				for child in children_before_exit {
+				for child in descendants_before_exit {
 					let _ = child
 						.terminate_tree(false, 0, 5_000, core_cancel::CancelToken::default())
 						.await;
 				}
+				self.core.reap_seen_descendants().await;
 			}
 		}
 		self.core.shutdown.cancel();
@@ -1273,6 +1461,14 @@ async fn run_sidecar(core: &Arc<HostCore>, req_rx: mpsc::UnboundedReceiver<Vec<u
 	#[cfg(unix)]
 	command.process_group(0);
 
+	// Spawn suspended on Windows: assigning a running sidecar to a job puts
+	// only the sidecar in the job — children it spawns later inherit only the
+	// jobs it held at its own creation, so a job assigned mid-flight never
+	// reaches them and `dispose()` could not reap a grandchild whose parent
+	// had exited. `CREATE_SUSPENDED` holds the first instruction until the
+	// job is assigned; every descendant then shares the membership.
+	#[cfg(windows)]
+	command.creation_flags(win_job::CREATE_SUSPENDED);
 	let mut child = match command.spawn() {
 		Ok(child) => child,
 		Err(err) => {
@@ -1286,13 +1482,20 @@ async fn run_sidecar(core: &Arc<HostCore>, req_rx: mpsc::UnboundedReceiver<Vec<u
 	let pid = child.id().map_or(0, |pid| pid as i32);
 	core.pid.store(pid, Ordering::Relaxed);
 	*core.process.lock() = core_process::Process::from_pid(pid);
-	// Assign to a job object immediately after spawn, before pwsh has had any
-	// realistic chance to spawn its own children — job membership is what
-	// lets `dispose()` reap descendants even after an intermediate process
-	// (e.g. a wrapper `cmd.exe`) has already exited by teardown time.
+	// Assign the job while the sidecar is still suspended, then resume it.
+	// Job membership is what lets `dispose()` reap descendants even after an
+	// intermediate process (e.g. a wrapper `cmd.exe`) has already exited by
+	// teardown time.
 	#[cfg(windows)]
-	if let Some(handle) = child.raw_handle() {
-		*core.job.lock() = win_job::JobHandle::create_for(handle);
+	{
+		if let Some(handle) = child.raw_handle() {
+			*core.job.lock() = win_job::JobHandle::create_for(handle);
+		}
+		if win_job::resume_suspended_by_pid(pid).is_err() {
+			// A resume failure leaves the sidecar suspended forever; kill it
+			// so the host reports dead rather than hanging the pool.
+			let _ = child.start_kill();
+		}
 	}
 
 	let stdin = child.stdin.take().expect("child stdin piped");
@@ -1311,6 +1514,11 @@ async fn run_sidecar(core: &Arc<HostCore>, req_rx: mpsc::UnboundedReceiver<Vec<u
 			// Startup timeout, dispose, or an undisposed handle: reap the whole
 			// tree, not just the root, exactly like the other force-kill paths.
 			let process = core.process.lock().clone();
+			// Snapshot the full descendant tree BEFORE the kill; the job
+			// object is best-effort (see `dispose()`'s comment).
+			let descendants = process
+				.as_ref()
+				.map_or_else(Vec::new, core_process::Process::live_descendants);
 			if let Some(process) = process {
 				let _ = process
 					.terminate_tree(true, 0, 5_000, core_cancel::CancelToken::default())
@@ -1318,6 +1526,14 @@ async fn run_sidecar(core: &Arc<HostCore>, req_rx: mpsc::UnboundedReceiver<Vec<u
 			}
 			core.kill_windows_job();
 			let _ = child.start_kill();
+			for descendant in descendants {
+				let _ = descendant
+					.terminate_tree(false, 0, 5_000, core_cancel::CancelToken::default())
+					.await;
+			}
+			// Descendants recorded after earlier execs, whose wrappers may have
+			// exited since.
+			core.reap_seen_descendants().await;
 		},
 	}
 
@@ -2777,14 +2993,14 @@ mod tests {
 		);
 	}
 
-	/// Windows has no process-group equivalent, and `children()`'s
-	/// ppid-chain walk can't find a grandchild once its immediate parent has
-	/// already exited -- Windows drops the parent's process-table entry
-	/// entirely rather than reparenting, so by the time `dispose()`
-	/// snapshots `children_before_exit` the wrapper (`cmd.exe` here) is
-	/// already gone and the grandchild is invisible to any ppid-based walk
-	/// from the root. The Job Object every sidecar descendant automatically
-	/// joins at spawn time is the only thing that still reaches it.
+	/// Windows has no process-group equivalent, and a tree walk cannot find a
+	/// grandchild once its immediate parent has already exited -- Windows
+	/// keeps the dead parent's pid on the child instead of reparenting, so by
+	/// the time `dispose()` snapshots `descendants_before_exit` the wrapper
+	/// (`cmd.exe` here) is already gone and the grandchild is invisible to any
+	/// walk from the root. The exec-time sampling in `seen_descendants` is what
+	/// keeps the wrapper's pid, and `reap_seen_descendants` resolves the
+	/// grandchild from it.
 	#[tokio::test(flavor = "multi_thread")]
 	async fn dispose_reaps_a_windows_grandchild_after_its_wrapper_parent_already_exited() {
 		if !pwsh_available() {
@@ -2824,8 +3040,9 @@ mod tests {
 
 		// Wait for the cmd.exe wrapper to exit -- `start /b` returns as soon
 		// as ping.exe launches, well before ping's own 30s run. This is the
-		// exact gap from the finding: dispose()'s `children_before_exit`
-		// snapshot only ever sees a wrapper that's already gone by now.
+		// exact gap this test covers: by dispose() time the wrapper is long
+		// gone, so only a pid recorded while the wrapper was alive lets
+		// `reap_seen_descendants` resolve its child.
 		let mut wrapper_exited = false;
 		for _ in 0..50 {
 			if !is_running(wrapper_pid) {
