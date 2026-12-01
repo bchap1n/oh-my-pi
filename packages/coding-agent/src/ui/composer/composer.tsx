@@ -161,7 +161,7 @@ export interface ComposerState {
 	 * whole) and the composer's role names the mode
 	 * (`omp.editor.<kind>`; btw's is `omp.editor.btw-ask`).
 	 */
-	readonly shell?: { readonly kind: "bash" | "python" | "btw"; readonly excluded?: boolean };
+	readonly shell?: { readonly kind: "bash" | "powershell" | "python" | "btw"; readonly excluded?: boolean };
 	/** Drafts go to the `/btw` note the user clicked, as its follow-ups: role `omp.editor.btw`, a `btw` chip that leads back to the chat. */
 	readonly btw?: boolean;
 	/** Drafts go to this `/tan` tangent, whose card the user clicked: a `tan <id>` chip that leads back to Main. */
@@ -397,11 +397,12 @@ function isVisionAtomPart(
 }
 
 const KILL_RING_LIMIT = 60;
-const SHELL_SIGIL = /^\s*(?:!!?|\$\$?|\?)[ \t]?/;
+const SHELL_SIGIL = /^\s*(?:!!?|\$\$?|%%?|\?)[ \t]?/;
 /** Where `text`'s leading shell or `/btw` sigil ends, with the blanks around it (0 without one). */
 const sigilEnd = (text: string): number => SHELL_SIGIL.exec(text)?.[0].length ?? 0;
-const SHELL_TITLES: Record<"bash" | "python" | "btw", string> = {
+const SHELL_TITLES: Record<"bash" | "powershell" | "python" | "btw", string> = {
 	bash: "Runs in your shell",
+	powershell: "Runs in PowerShell",
 	python: "Runs in Python",
 	btw: "Asks a /btw side question",
 };
@@ -2790,7 +2791,7 @@ export class Composer {
 						: chipHref(chip.link?.path, chip.link?.line);
 				return { from, to, s: chip.style, fg: chip.fg, whole: true, ...(href ? { href } : {}) };
 			});
-			if (kind === "bash" || kind === "python") return out;
+			if (kind === "bash" || kind === "python" || kind === "powershell") return out;
 			for (const d of extra) {
 				if (d.gradient && d.gradient.stops.length > 0) out.push(...gradientRanges(text, d, d.gradient));
 				else
