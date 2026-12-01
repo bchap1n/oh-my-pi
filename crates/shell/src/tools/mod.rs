@@ -379,6 +379,10 @@ impl SpawnLog {
 
 	/// Off Unix externals are not watched ([`running`]).
 	#[cfg(not(unix))]
+	#[allow(
+		clippy::unused_self,
+		reason = "the Unix sweep takes `self`; the stub must share its signature"
+	)]
 	const fn sweep(&self, _labels: &[u32]) {}
 
 	/// Measure the externals of `label`, and of the labels started below it.

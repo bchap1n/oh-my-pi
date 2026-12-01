@@ -98,7 +98,7 @@ it("rejects pending DAP work and terminates an adapter with invalid framing", as
 		}
 		await expect(client.sendRequest("threads", {})).rejects.toThrow(/not running/);
 		await withTimeout(
-			client.proc.exited.catch(() => { }),
+			client.proc.exited.catch(() => {}),
 			5_000,
 			"Malformed adapter remained alive",
 		);
@@ -212,7 +212,7 @@ server.stop();
 	});
 
 	it("times out promptly without an unhandled rejection when the stdin flush is wedged (#4233)", async () => {
-		const writeSink = { write: () => 0, flush: () => new Promise<number>(() => { }) };
+		const writeSink = { write: () => 0, flush: () => new Promise<number>(() => {}) };
 		const client = new DapClient(TEST_ADAPTER, process.cwd(), fakeDapProc(), {
 			readable: new ReadableStream<Uint8Array>(),
 			writeSink,

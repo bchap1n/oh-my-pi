@@ -403,7 +403,7 @@ impl Timeout {
 
 /// The command ended: kill what it left running, unless `--foreground` keeps
 /// `timeout` to the command's own processes.
-fn finish(turn: &Turn<'_>, opts: &Options) {
+const fn finish(turn: &Turn<'_>, opts: &Options) {
 	if !opts.foreground {
 		turn.log.sweep(turn.group);
 	}

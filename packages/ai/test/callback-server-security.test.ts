@@ -1,4 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "bun:test";
+import { OAuthCallbackFlow } from "@oh-my-pi/pi-ai/registry/oauth/callback-server";
+import type { OAuthAuthInfo, OAuthCredentials } from "@oh-my-pi/pi-ai/registry/oauth/types";
 import { parseHTML } from "@oh-my-pi/pi-utils/dom";
 import {
 	canBindIpv6Loopback,
@@ -45,15 +47,6 @@ class IssuerGuardedFlow extends OAuthCallbackFlow {
  * production probe fails loudly instead of skipping into a false green (same
  * guard as `callback-server-dual-stack.test.ts`).
  */
-const ipv6Loopback = (() => {
-	try {
-		Bun.serve({ hostname: "::1", port: 0, fetch: () => new Response("probe") }).stop(true);
-		return true;
-	} catch {
-		return false;
-	}
-})();
-
 const ipv6Loopback = canBindIpv6Loopback();
 
 /** Run `body` against a live flow, always tearing it down. */
@@ -600,5 +593,4 @@ describe("OAuthCallbackFlow callback security", () => {
 			await login.catch(() => undefined);
 		}
 	});
-});
 });
