@@ -208,7 +208,7 @@ interface PasteHold {
 
 /** A hold kept until the paste settles: loading chips do not release it, cancelling the paste does. */
 function holdUntilSettled(hold: PasteHold): PasteHold {
-	return { release: () => {}, signal: hold.signal };
+	return { release: () => { }, signal: hold.signal };
 }
 
 /** Longest a pasted video's probe and preview may take before its path lands as text instead. */
@@ -298,9 +298,34 @@ function opensWithPaste(richText: RichText | undefined): boolean {
 	return false;
 }
 
-/** Whether a submitted draft runs as a `!` shell or `$` Python command rather than going out as a message. */
+/** Whether a submitted draft runs as a `!` shell, `$` Python or `%` PowerShell command rather than going out as a message. */
 function isCommandDraft(text: string, richText: RichText | undefined): boolean {
-	return (text.startsWith("!") || parsePythonCommandInput(text) !== undefined) && !opensWithPaste(richText);
+	return (
+		(text.startsWith("!") ||
+			parsePythonCommandInput(text) !== undefined ||
+			parsePowerShellCommandInput(text) !== undefined) &&
+		!opensWithPaste(richText)
+	);
+}
+
+/**
+ * Length of the `%`/`%%` PowerShell sigil, or 0 when the draft is not PowerShell. Like the
+ * `$` sigil, it counts only once whitespace follows, so prose such as `%d` stays prose.
+ */
+function powerShellCommandPrefixLength(trimmedText: string): 0 | 1 | 2 {
+	if (trimmedText.charCodeAt(0) !== 37 /* % */) return 0;
+	const prefixLength = trimmedText.charCodeAt(1) === 37 /* % */ ? 2 : 1;
+	const next = trimmedText.charCodeAt(prefixLength);
+	return next === 32 || next === 9 || next === 10 || next === 13 ? prefixLength : 0;
+}
+
+function parsePowerShellCommandInput(text: string): { code: string; isExcluded: boolean } | undefined {
+	const trimmed = text.trimStart();
+	const prefixLength = powerShellCommandPrefixLength(trimmed);
+	if (prefixLength === 0) return undefined;
+	const code = trimmed.slice(prefixLength).trim();
+	if (prefixLength === 1 && looksLikePastedShellPrompt(code)) return undefined;
+	return { code, isExcluded: prefixLength === 2 };
 }
 
 /** Run a teardown abort that must never throw (Esc / Ctrl+C path). A thrown
@@ -354,7 +379,7 @@ export class InputController {
 			readMacFileUrls: readMacFileUrlsFromClipboard,
 			isTerminalLocal: isClipboardTerminalLocal,
 		},
-	) {}
+	) { }
 
 	/** Resolve the current tiny role at use time so project/session reloads cannot leave a stale model. */
 	#resolveTinyTitleLocalModelKey(): string | undefined {
@@ -1375,6 +1400,12 @@ export class InputController {
 			});
 		} else if (this.ctx.session.isBashRunning) {
 			this.ctx.session.abortBash();
+		} else if (this.ctx.session.isPowerShellRunning) {
+			this.ctx.session.abortPowerShell();
+		} else if (this.ctx.isPowerShellMode) {
+			this.ctx.composer.setText("");
+			this.ctx.isPowerShellMode = false;
+			this.ctx.updateEditorBorderColor();
 		} else if (this.ctx.isBashMode) {
 			this.ctx.composer.setText("");
 			this.ctx.isBashMode = false;
@@ -1451,14 +1482,17 @@ export class InputController {
 		const wasBashMode = this.ctx.isBashMode;
 		const wasPythonMode = this.ctx.isPythonMode;
 		const wasBtwMode = this.ctx.isBtwMode;
+		const wasPowerShellMode = this.ctx.isPowerShellMode;
 		const trimmed = text.trimStart();
 		this.ctx.isBashMode = trimmed.startsWith("!");
 		this.ctx.isPythonMode = parsePythonCommandInput(trimmed) !== undefined;
 		this.ctx.isBtwMode = parseBtwShortcutInput(trimmed) !== undefined;
+		this.ctx.isPowerShellMode = parsePowerShellCommandInput(trimmed) !== undefined;
 		if (
 			wasBashMode !== this.ctx.isBashMode ||
 			wasPythonMode !== this.ctx.isPythonMode ||
-			wasBtwMode !== this.ctx.isBtwMode
+			wasBtwMode !== this.ctx.isBtwMode ||
+			wasPowerShellMode !== this.ctx.isPowerShellMode
 		) {
 			this.ctx.updateEditorBorderColor();
 		} else if ((this.ctx.isBashMode || this.ctx.isPythonMode) && wasExcluded !== excludedShellRun(text)) {
@@ -1669,11 +1703,11 @@ export class InputController {
 		richText?: readonly RichTextPart[],
 	): Promise<
 		| {
-				text: string;
-				images?: ImageContent[];
-				imageLinks?: (string | undefined)[];
-				richText?: readonly RichTextPart[];
-		  }
+			text: string;
+			images?: ImageContent[];
+			imageLinks?: (string | undefined)[];
+			richText?: readonly RichTextPart[];
+		}
 		| undefined
 	> {
 		const masked = this.ctx.session.obfuscator?.obfuscate(text) ?? text;
@@ -2053,6 +2087,19 @@ export class InputController {
 					this.ctx.composer.addToHistory(text);
 					await this.ctx.handlePythonCommand(code, isExcluded);
 					this.ctx.isPythonMode = false;
+					this.ctx.updateEditorBorderColor();
+					return;
+				}
+			}
+
+			// Handle PowerShell command (`% <command>` for normal, `%% <command>` for excluded from context).
+			const powerShellCommand = parsePowerShellCommandInput(text);
+			if (powerShellCommand) {
+				const { code, isExcluded } = powerShellCommand;
+				if (code) {
+					this.ctx.editor.addToHistory(text);
+					await this.ctx.handlePowerShellCommand(code, isExcluded);
+					this.ctx.isPowerShellMode = false;
 					this.ctx.updateEditorBorderColor();
 					return;
 				}
@@ -2596,7 +2643,7 @@ export class InputController {
 		// while the session waits on an unresolved Promise. Keep the event loop alive across
 		// SIGSTOP so it can deliver SIGCONT; without this handle Bun exits successfully
 		// immediately after `fg` instead of resuming (issue #8585).
-		const suspendKeepalive = setInterval(() => {}, 2 ** 30);
+		const suspendKeepalive = setInterval(() => { }, 2 ** 30);
 		// `suspend` hands the terminal back (normal mode) before the signal so the parent shell
 		// sees a sane terminal state, and takes it back once the process continues.
 		void this.ctx
@@ -2899,8 +2946,8 @@ export class InputController {
 				const [first, ...rest] = messages;
 				const followUps: PromptFollowUp[] | undefined = rest.length
 					? rest.map(item =>
-							item.richText ? { text: item.text, richText: item.richText, images: item.images } : item.text,
-						)
+						item.richText ? { text: item.text, richText: item.richText, images: item.images } : item.text,
+					)
 					: undefined;
 				const disposeRest = rest.map(message =>
 					this.ctx.recordLocalSubmission(message.text, message.images?.length ?? 0, message.richText),
@@ -3288,16 +3335,16 @@ export class InputController {
 		const combined: RichText =
 			options?.queued && (queuedDraft || !flattenRichText(draft).length)
 				? formatQueuedRichText(
-						queuedDraft
-							? [...restored, ...splitQueuedRichText(stripDraftPrefix(flattenRichText(draft), 2) ?? [])]
-							: restored,
-					)
+					queuedDraft
+						? [...restored, ...splitQueuedRichText(stripDraftPrefix(flattenRichText(draft), 2) ?? [])]
+						: restored,
+				)
 				: [
-						...(options?.keepQueuePrefix
-							? [formatQueuedRichText(restored)]
-							: restored.flatMap((rich, index) => (index ? ["\n\n", rich] : [rich]))),
-						...(flattenRichText(draft).length ? ["\n\n", draft] : []),
-					];
+					...(options?.keepQueuePrefix
+						? [formatQueuedRichText(restored)]
+						: restored.flatMap((rich, index) => (index ? ["\n\n", rich] : [rich]))),
+					...(flattenRichText(draft).length ? ["\n\n", draft] : []),
+				];
 		composer.setRichText(combined, images, links);
 		this.ctx.updatePendingMessagesDisplay();
 		return entries.length;
@@ -3349,9 +3396,9 @@ export class InputController {
 	async #landAttachment(load: AttachmentLoad, imageData: ImageContent, source?: ImageAttachmentSource): Promise<void> {
 		const image: ImageContent = source
 			? tagImageAttachmentSource(imageData, source.path, source.kind, {
-					keptPath: source.keptPath,
-					videoId: source.videoId,
-				})
+				keptPath: source.keptPath,
+				videoId: source.videoId,
+			})
 			: { type: "image", data: imageData.data, mimeType: imageData.mimeType };
 		// The source URL stays on the image for the model; the chip opens the file itself,
 		// or a stable blob copy of the original bytes behind an internal URL (else the payload).
@@ -3769,7 +3816,7 @@ export class InputController {
 						const image = await pending;
 						return image ? this.#attachPromptImage(target, image, unsupportedMessage, sourcePath) : false;
 					});
-					attaching = attached.catch(() => {});
+					attaching = attached.catch(() => { });
 					return attached;
 				},
 				pasteText: text => {
@@ -3921,7 +3968,7 @@ export class InputController {
 		const text = this.clipboard.readText();
 		const fileUrls = this.clipboard.readMacFileUrls?.();
 		// The paste may skip a read (a text-only prompt skips the image): none surfaces as an unhandled rejection.
-		for (const read of [image, text, fileUrls]) read?.catch(() => {});
+		for (const read of [image, text, fileUrls]) read?.catch(() => { });
 		return {
 			readImage: () => image,
 			readText: () => text,
@@ -3971,8 +4018,8 @@ export class InputController {
 			// Settle-mark the shared promise so a later image throw (which skips
 			// the text await below) can never surface as an unhandled rejection.
 			textPromise.then(
-				() => {},
-				() => {},
+				() => { },
+				() => { },
 			);
 			if (!modalFocus && this.#copiedRichText) {
 				const copied = this.#clipboardDocument((await textPromise).replace(/\r\n?/g, "\n"));

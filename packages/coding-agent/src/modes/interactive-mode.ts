@@ -965,6 +965,7 @@ export class InteractiveMode implements InteractiveModeContext {
 	pythonRun: ExecRun | undefined = undefined;
 	isPythonMode = false;
 	isBtwMode = false;
+	isPowerShellMode = false;
 	streaming: AssistantView | undefined = undefined;
 	streamingMessage: AssistantMessage | undefined = undefined;
 	lastAssistantUsage: Usage | undefined = undefined;
@@ -4235,7 +4236,7 @@ export class InteractiveMode implements InteractiveModeContext {
 	updateEditorBorderColor(): void {
 		const accentEnabled = !isSettingsInitialized() || cfgStatusLineSessionAccent.get(settings) !== false;
 		const sessionName = accentEnabled ? this.sessionManager.getSessionName() : undefined;
-		const inputMode = this.isBashMode ? "bash" : this.isPythonMode ? "python" : this.isBtwMode ? "btw" : undefined;
+		const inputMode = this.isBashMode ? "bash" : this.isPowerShellMode ? "powershell" : this.isPythonMode ? "python" : this.isBtwMode ? "btw" : undefined;
 		const color = composerBorderColor({
 			inputMode,
 			vimMode: this.composer.vimMode(),
@@ -4274,11 +4275,13 @@ export class InteractiveMode implements InteractiveModeContext {
 						: working !== undefined,
 			...(this.isBashMode
 				? { shell: { kind: "bash", excluded: draft.startsWith("!!") } }
-				: this.isPythonMode
-					? { shell: { kind: "python", excluded: draft.startsWith("$$") } }
-					: this.isBtwMode
-						? { shell: { kind: "btw", excluded: false } }
-						: {}),
+				: this.isPowerShellMode
+					? { shell: { kind: "powershell", excluded: draft.startsWith("%%") } }
+					: this.isPythonMode
+						? { shell: { kind: "python", excluded: draft.startsWith("$$") } }
+						: this.isBtwMode
+							? { shell: { kind: "btw", excluded: false } }
+							: {}),
 			...(untrack(() => this.isBtwFocused) ? { btw: true } : {}),
 			...(tangent !== undefined ? { tangent } : {}),
 			...(viewing ? { viewing } : {}),
@@ -8103,6 +8106,10 @@ export class InteractiveMode implements InteractiveModeContext {
 
 	handlePythonCommand(code: string, excludeFromContext?: boolean): Promise<void> {
 		return this.#commandController.handlePythonCommand(code, excludeFromContext);
+	}
+
+	handlePowerShellCommand(command: string, excludeFromContext?: boolean): Promise<void> {
+		return this.#commandController.handlePowerShellCommand(command, excludeFromContext);
 	}
 
 	async handleMCPCommand(text: string): Promise<void> {
