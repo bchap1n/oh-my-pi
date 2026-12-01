@@ -194,6 +194,8 @@
 - Fixed the embedded shell keeping a closed FIFO, pipe or socket open while waiting on it. This could lose a FIFO writer's output and hang the next reader ([#21224](https://github.com/can1357/oh-my-pi/pull/21224) by [@sjawhar](https://github.com/sjawhar)).
 - Fixed `omp worktree clear` deleting Git worktree registrations that could still be in use, such as locked worktrees or ones whose relative `gitdir` points to an existing checkout ([#21191](https://github.com/can1357/oh-my-pi/pull/21191) by [@sjawhar](https://github.com/sjawhar)).
 - Fixed shell commands such as `cp -R` failing with an internal error when a path inside a git work tree contains a doubled `/` (e.g. `${TMPDIR}/x` on macOS) ([#21255](https://github.com/can1357/oh-my-pi/issues/21255)).
+- Fixed `highlightCode` hanging on deeply nested JavaScript, which froze the JavaScript thread ([#21133](https://github.com/can1357/oh-my-pi/issues/21133)).
+- PowerShell hosts now stop background descendants whose wrapper process exited before teardown, such as a child started by `cmd /c start /b`.
 
 ## [19.4.0] - 2026-11-30
 
