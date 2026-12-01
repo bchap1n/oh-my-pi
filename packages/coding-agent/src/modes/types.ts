@@ -696,6 +696,8 @@ export interface InteractiveModeContext {
 	isPythonMode: boolean;
 	/** The draft starts with `?`, the `/btw` shortcut. */
 	isBtwMode: boolean;
+	/** The draft starts with `%` or `%%`, the PowerShell sigils. */
+	isPowerShellMode: boolean;
 	/** The assistant reply streaming now (its block, model and signals); replaces `streamingComponent`. */
 	streaming: AssistantView | undefined;
 	streamingMessage: AssistantMessage | undefined;
@@ -1002,6 +1004,7 @@ export interface InteractiveModeContext {
 	handleForkCommand(placement?: "pane" | "window"): Promise<void>;
 	handleBashCommand(command: string, excludeFromContext?: boolean): Promise<void>;
 	handlePythonCommand(code: string, excludeFromContext?: boolean): Promise<void>;
+	handlePowerShellCommand(command: string, excludeFromContext?: boolean): Promise<void>;
 	handleMCPCommand(text: string): Promise<void>;
 	handleSSHCommand(text: string): Promise<void>;
 	handleCompactCommand(
