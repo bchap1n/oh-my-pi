@@ -75,7 +75,7 @@ describe("InputController PowerShell prompt prefix", () => {
 		const { ctx, composer, handlePowerShellCommand, onInputCallback } = createContext();
 		new InputController(ctx).setupEditorSubmitHandler();
 
-		await composer.onSubmit?.("% Get-Process");
+		await composer.onSubmit?.("% Get-Process", []);
 
 		expect(handlePowerShellCommand).toHaveBeenCalledWith("Get-Process", false);
 		expect(onInputCallback).not.toHaveBeenCalled();
@@ -85,7 +85,7 @@ describe("InputController PowerShell prompt prefix", () => {
 		const { ctx, composer, handlePowerShellCommand } = createContext();
 		new InputController(ctx).setupEditorSubmitHandler();
 
-		await composer.onSubmit?.("%% $secret = 1");
+		await composer.onSubmit?.("%% $secret = 1", []);
 
 		expect(handlePowerShellCommand).toHaveBeenCalledWith("$secret = 1", true);
 	});
@@ -94,7 +94,7 @@ describe("InputController PowerShell prompt prefix", () => {
 		const { ctx, composer, handlePowerShellCommand, onInputCallback, submitted } = createContext();
 		new InputController(ctx).setupEditorSubmitHandler();
 
-		await composer.onSubmit?.("%d items failed");
+		await composer.onSubmit?.("%d items failed", []);
 
 		expect(handlePowerShellCommand).not.toHaveBeenCalled();
 		expect(onInputCallback).toHaveBeenCalledTimes(1);
@@ -113,7 +113,7 @@ describe("InputController PowerShell prompt prefix", () => {
 		const { ctx, composer, handlePowerShellCommand, onInputCallback } = createContext();
 		new InputController(ctx).setupEditorSubmitHandler();
 
-		await composer.onSubmit?.("%");
+		await composer.onSubmit?.("%", []);
 
 		expect(handlePowerShellCommand).not.toHaveBeenCalled();
 		expect(onInputCallback).toHaveBeenCalledTimes(1);
