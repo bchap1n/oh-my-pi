@@ -90,6 +90,7 @@ export const TEST_DAP_ADAPTER: DapResolvedAdapter = {
 	attachDefaults: {},
 	connectMode: "stdio",
 	acceptsDirectoryProgram: false,
+	detached: false,
 };
 
 /** A process stand-in for `DapClient`; `kill` resolves `exited` (and runs `onKill`) when `killable`. */
