@@ -601,4 +601,3 @@ describe("OAuthCallbackFlow callback security", () => {
 		}
 	});
 });
-});
