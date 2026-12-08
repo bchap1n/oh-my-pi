@@ -1,5 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "bun:test";
-import { OAuthCallbackFlow, type OAuthAuthInfo, type OAuthCredentials } from "@oh-my-pi/pi-ai/registry/oauth/callback-server";
+import {
+	OAuthCallbackFlow,
+	type OAuthAuthInfo,
+	type OAuthCredentials,
+} from "@oh-my-pi/pi-ai/registry/oauth/callback-server";
 import { parseHTML } from "@oh-my-pi/pi-utils/dom";
 import {
 	canBindIpv6Loopback,
