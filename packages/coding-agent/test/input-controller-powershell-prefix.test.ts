@@ -1,7 +1,14 @@
-import { describe, expect, it, vi } from "bun:test";
+import { beforeAll, describe, expect, it, vi } from "bun:test";
+import { isSettingsInitialized, Settings } from "../src/config/settings";
 import { InputController } from "@oh-my-pi/pi-coding-agent/modes/controllers/input-controller";
 import type { InteractiveModeContext } from "@oh-my-pi/pi-coding-agent/modes/types";
 import { Composer } from "../src/ui/composer/composer";
+
+let settings: Settings;
+beforeAll(async () => {
+	if (!isSettingsInitialized()) await Settings.init({ inMemory: true });
+	settings = Settings.instance;
+});
 
 function createContext() {
 	const handlePowerShellCommand = vi.fn(async (_command: string, _isExcluded: boolean) => {});
@@ -11,6 +18,7 @@ function createContext() {
 	const composer = new Composer();
 	const ctx = {
 		composer,
+		settings,
 		session: {
 			isStreaming: false,
 			isCompacting: false,
@@ -91,7 +99,13 @@ describe("InputController PowerShell prompt prefix", () => {
 		expect(handlePowerShellCommand).not.toHaveBeenCalled();
 		expect(onInputCallback).toHaveBeenCalledTimes(1);
 		expect(submitted).toEqual([
-			{ text: "%d items failed", images: undefined, imageLinks: undefined, streamingBehavior: "steer" },
+			{
+				text: "%d items failed",
+				images: undefined,
+				imageLinks: undefined,
+				richText: ["%d items failed"],
+				streamingBehavior: "steer",
+			},
 		]);
 	});
 
