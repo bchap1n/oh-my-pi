@@ -406,8 +406,9 @@ const SHELL_TITLES: Record<"bash" | "powershell" | "python" | "btw", string> = {
 	python: "Runs in Python",
 	btw: "Asks a /btw side question",
 };
-const SHELL_ICONS: Record<"bash" | "python" | "btw", string> = {
+const SHELL_ICONS: Record<"bash" | "powershell" | "python" | "btw", string> = {
 	bash: "bash",
+	powershell: "powershell",
 	python: "python",
 	btw: "question",
 };
