@@ -761,6 +761,26 @@ mod platform {
 		tree
 	}
 
+	/// Live pids whose recorded parent is `parent`, even when `parent` has
+	/// already exited: Windows keeps a child's `th32ParentProcessID` pointing
+	/// at the dead parent instead of reparenting, so this key remains the only
+	/// way back to an orphaned grandchild. A recycled `parent` pid can make an
+	/// unrelated process look parented to it, so callers re-check identity
+	/// before terminating.
+	pub(super) fn child_pids_of(parent: i32) -> Vec<i32> {
+		let Ok(parent) = u32::try_from(parent) else {
+			return Vec::new();
+		};
+		build_process_tree()
+			.get(&parent)
+			.map_or_default(|children| {
+				children
+					.iter()
+					.filter_map(|pid| i32::try_from(*pid).ok())
+					.collect()
+			})
+	}
+
 	/// Find processes whose `QueryFullProcessImageNameW` result equals `target`.
 	pub fn find_by_path(target: &str) -> Vec<Process> {
 		let target: Vec<u16> = OsStr::new(target).encode_wide().collect();
@@ -1155,6 +1175,19 @@ async fn wait_for_root_exit(
 		},
 		reason = ct.wait() => Some(Err(anyhow::Error::msg(format!("Aborted: {reason:?}")))),
 	}
+}
+
+/// Live pids whose recorded parent is `parent_pid`, including children of a
+/// parent that has already exited.
+///
+/// Windows keeps `th32ParentProcessID` pointing at a dead parent, so this is
+/// the only route to a grandchild orphaned by a short-lived wrapper process
+/// (`cmd /c start /b ...`). Terminate paths use it to close a tree walk that
+/// starts after the wrapper is gone. Only Windows needs it: POSIX teardown
+/// reaches the same processes through the process group.
+#[cfg(windows)]
+pub fn child_pids_of(parent_pid: i32) -> Vec<i32> {
+	platform::child_pids_of(parent_pid)
 }
 
 /// Send `signal` to the process group `pgid`.
