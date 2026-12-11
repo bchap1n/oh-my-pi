@@ -442,6 +442,25 @@ describe("DebugTool launch validation", () => {
 		expect(DebugTool.createIf(session)).toBeNull();
 	});
 
+	it("maps the launch program to the PSES 'script' key for the powershell adapter", async () => {
+		// PSES has no `program` launch concept; without `script` the debuggee runs
+		// in a REPL-shaped session and any breakpoint never binds before exit.
+		selectAdapter({
+			kind: "adapter",
+			adapter: {
+				...TEST_ADAPTER,
+				name: "powershell",
+				command: "pwsh",
+				resolvedCommand: "pwsh",
+				launchDefaults: { request: "launch", stopOnEntry: false },
+			},
+		});
+		const { cwd, tool } = await debugTool({ "task.ps1": "Write-Host 'hi'\n" });
+		const opts = await capturedLaunch(tool, { program: "task.ps1", adapter: "powershell" });
+		expect(opts.adapter.name).toBe("powershell");
+		expect(opts.extraLaunchArguments).toEqual({ script: path.join(cwd, "task.ps1") });
+	});
+
 	it("passes dlv debug mode for package directories and exec mode for compiled binaries", async () => {
 		selectAdapter({ kind: "adapter", adapter: DLV });
 		const { cwd, tool } = await debugTool({ "cmd/": "", hello: "#!/usr/bin/env sh\necho hi\n" });
