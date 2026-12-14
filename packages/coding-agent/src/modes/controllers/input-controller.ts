@@ -275,6 +275,31 @@ function parsePythonCommandInput(text: string): { code: string; isExcluded: bool
 	return { code, isExcluded: prefixLength === 2 };
 }
 
+/**
+ * Length of the `%`/`%%` PowerShell sigil, or 0 when the draft is not PowerShell. Like the
+ * `$` sigil, it counts only once whitespace follows, so prose such as `%d` stays prose.
+ */
+function powerShellCommandPrefixLength(trimmedText: string): 0 | 1 | 2 {
+	if (trimmedText.charCodeAt(0) !== 37 /* % */) return 0;
+	const prefixLength = trimmedText.charCodeAt(1) === 37 /* % */ ? 2 : 1;
+	const next = trimmedText.charCodeAt(prefixLength);
+	return next === 32 || next === 9 || next === 10 || next === 13 ? prefixLength : 0;
+}
+
+function parsePowerShellCommandInput(text: string): { code: string; isExcluded: boolean } | undefined {
+	const trimmed = text.trimStart();
+	const prefixLength = powerShellCommandPrefixLength(trimmed);
+	if (prefixLength === 0) return undefined;
+	const code = trimmed.slice(prefixLength).trim();
+	if (prefixLength === 1 && looksLikePastedShellPrompt(code)) return undefined;
+	return { code, isExcluded: prefixLength === 2 };
+}
+
+/** Wrap pasted text in `<attachment>` tags so the model treats it as one quoted block. */
+function wrapPasteInAttachmentBlock(content: string): string {
+	return `<attachment>\n${content}\n</attachment>`;
+}
+
 /** Run a teardown abort that must never throw (Esc / Ctrl+C path). A thrown
  *  error is logged at debug instead of silently swallowed, so a failing abort
  *  stays diagnosable without disturbing teardown ordering. */
@@ -1258,6 +1283,12 @@ export class InputController {
 			});
 		} else if (this.ctx.session.isBashRunning) {
 			this.ctx.session.abortBash();
+		} else if (this.ctx.session.isPowerShellRunning) {
+			this.ctx.session.abortPowerShell();
+		} else if (this.ctx.isPowerShellMode) {
+			this.ctx.composer.setText("");
+			this.ctx.isPowerShellMode = false;
+			this.ctx.updateEditorBorderColor();
 		} else if (this.ctx.isBashMode) {
 			this.ctx.composer.setText("");
 			this.ctx.isBashMode = false;
@@ -1333,14 +1364,17 @@ export class InputController {
 		const wasBashMode = this.ctx.isBashMode;
 		const wasPythonMode = this.ctx.isPythonMode;
 		const wasBtwMode = this.ctx.isBtwMode;
+		const wasPowerShellMode = this.ctx.isPowerShellMode;
 		const trimmed = text.trimStart();
 		this.ctx.isBashMode = trimmed.startsWith("!");
 		this.ctx.isPythonMode = parsePythonCommandInput(trimmed) !== undefined;
 		this.ctx.isBtwMode = parseBtwShortcutInput(trimmed) !== undefined;
+		this.ctx.isPowerShellMode = parsePowerShellCommandInput(trimmed) !== undefined;
 		if (
 			wasBashMode !== this.ctx.isBashMode ||
 			wasPythonMode !== this.ctx.isPythonMode ||
-			wasBtwMode !== this.ctx.isBtwMode
+			wasBtwMode !== this.ctx.isBtwMode ||
+			wasPowerShellMode !== this.ctx.isPowerShellMode
 		) {
 			this.ctx.updateEditorBorderColor();
 		}
@@ -1591,7 +1625,8 @@ export class InputController {
 				this.ctx.isBtwFocused &&
 				!text.startsWith("/") &&
 				!text.startsWith("!") &&
-				parsePythonCommandInput(text) === undefined
+				parsePythonCommandInput(text) === undefined &&
+				parsePowerShellCommandInput(text) === undefined
 			) {
 				if (text || richText?.length)
 					await this.#submitBtwFollowUp(
@@ -1786,7 +1821,7 @@ export class InputController {
 					this.ctx.composer.setText("");
 					return;
 				}
-				if (text.startsWith("!") || parsePythonCommandInput(text)) {
+				if (text.startsWith("!") || parsePythonCommandInput(text) || parsePowerShellCommandInput(text)) {
 					this.ctx.showStatus("Local execution is host-only during a collab session");
 					this.ctx.composer.setText("");
 					return;
@@ -1879,6 +1914,26 @@ export class InputController {
 					this.ctx.composer.addToHistory(text);
 					await this.ctx.handlePythonCommand(code, isExcluded);
 					this.ctx.isPythonMode = false;
+					this.ctx.updateEditorBorderColor();
+					return;
+				}
+			}
+
+			// Handle PowerShell command (`% <command>` for normal, `%% <command>` for excluded from context).
+			const powerShellCommand = parsePowerShellCommandInput(text);
+			if (powerShellCommand) {
+				const { code, isExcluded } = powerShellCommand;
+				if (code) {
+					if (this.ctx.session.isPowerShellRunning) {
+						this.ctx.showWarning(
+							`A PowerShell execution is already running. Press ${actionKey("app.interrupt", this.ctx.keybindings)} to cancel it first.`,
+						);
+						this.ctx.composer.setText(text);
+						return;
+					}
+					this.ctx.composer.addToHistory(text);
+					await this.ctx.handlePowerShellCommand(code, isExcluded);
+					this.ctx.isPowerShellMode = false;
 					this.ctx.updateEditorBorderColor();
 					return;
 				}
@@ -2203,7 +2258,13 @@ export class InputController {
 		) {
 			return;
 		}
-		if (text && (text.startsWith("/") || text.startsWith("!") || parsePythonCommandInput(text))) {
+		if (
+			text &&
+			(text.startsWith("/") ||
+				text.startsWith("!") ||
+				parsePythonCommandInput(text) ||
+				parsePowerShellCommandInput(text))
+		) {
 			this.#showMainSessionRequired();
 			// Enter took the draft; give it back so the user can return to main and send it there.
 			restoreDetachedDraft(this.ctx.composer, richText ?? text, images, imageLinks);
