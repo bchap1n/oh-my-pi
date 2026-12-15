@@ -4,8 +4,10 @@
  * from empty), and a click on the prediction lands once the interactive mode's input pipeline is ready.
  */
 import { expect, it, vi } from "bun:test";
+import { signal } from "@oh-my-pi/pi-tui";
 import { AppFrame } from "../../src/modes/interactive/frame";
 import { predictedStatusLine } from "../../src/modes/interactive/status-prediction";
+import type { PowerShellSessionState } from "../../src/tools/powershell";
 import type { ComposerBarRoutes } from "../../src/ui/status/composer-facts";
 import { initTheme } from "../../src/ui/theme/service";
 import { nativeShell } from "../helpers/native-shell";
@@ -37,6 +39,8 @@ function sessionRoutes() {
 		"status.tree": vi.fn(),
 		"thinking.cycle": vi.fn(),
 		"thinking.set": vi.fn(),
+		"powershell.cycle": vi.fn(),
+		"powershell.edition": vi.fn(),
 		"session.move": vi.fn(),
 		"dictation.toggle": vi.fn(),
 	} satisfies ComposerBarRoutes;
@@ -112,4 +116,38 @@ it("drops a click on the predicted bar when the mode stops before its input is r
 	frame.releaseStartupInput();
 	frame.releaseStartupInput({ replay: true });
 	expect(routes["status.model"]).not.toHaveBeenCalled();
+});
+
+it("renders the split PowerShell toggle after effort and routes visibility and edition clicks independently", async () => {
+	const { frame, ui } = await predictedFrame();
+	await using _ui = ui;
+	const state = signal<PowerShellSessionState | undefined>({ visibility: "discoverable", edition: "pwsh" });
+	const actions = sessionRoutes();
+	frame.setStatusLine(prediction, { actions, powershell: state });
+
+	// Placed right after effort inside the composer bar.
+	const bar = ui.node("row", "bar");
+	const effortId = ui.node("row", "effort").id;
+	const psGroup = ui.node("buttons", "powershell");
+	expect(psGroup.p).toMatchObject({ role: "omp.composer.powershell", variant: "joined", size: "sm" });
+	expect(bar.c.indexOf(psGroup.id)).toBe(bar.c.indexOf(effortId) + 1);
+
+	expect(ui.node("button", "visibility").p).toMatchObject({ text: "disc", tone: "info", on: true });
+	expect(ui.node("button", "edition").p).toMatchObject({ text: "pwsh", tone: "info", on: true });
+
+	ui.click("button", "visibility");
+	expect(actions["powershell.cycle"]).toHaveBeenCalledTimes(1);
+	expect(actions["powershell.edition"]).not.toHaveBeenCalled();
+
+	ui.click("button", "edition");
+	expect(actions["powershell.edition"]).toHaveBeenCalledTimes(1);
+	expect(actions["powershell.cycle"]).toHaveBeenCalledTimes(1);
+
+	state.set({ visibility: "essential", edition: "powershell" });
+	expect(ui.node("button", "visibility").p).toMatchObject({ text: "ess", tone: "accent", on: true });
+	expect(ui.node("button", "edition").p).toMatchObject({ text: "powershell", tone: "warning", on: true });
+
+	state.set({ visibility: "hidden", edition: "powershell" });
+	expect(ui.node("button", "visibility").p).toMatchObject({ text: "hidden", tone: "muted", on: false });
+	expect(ui.node("button", "edition").p).toMatchObject({ text: "powershell", tone: "muted", on: false });
 });

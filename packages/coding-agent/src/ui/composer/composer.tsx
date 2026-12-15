@@ -233,6 +233,8 @@ export interface ComposerSlots {
 	readonly model?: JSXNode;
 	/** The thinking level's own chip (when the model chip does not carry it). */
 	readonly effort?: JSXNode;
+	/** Session-only PowerShell visibility + edition split control (`powershell.composerControl`). */
+	readonly powershell?: JSXNode;
 	readonly rate?: JSXNode;
 	/** The flexible status facts (a spacer keeps Send at the end without them). */
 	readonly extras?: JSXNode;
@@ -3467,6 +3469,7 @@ export class Composer {
 				>
 					{() => this.#slots().model}
 					{() => this.#slots().effort}
+					{() => this.#slots().powershell}
 					{() => this.#slots().rate}
 					{() => this.#slots().extras ?? <row key="gap" grow={1} />}
 					{() => this.#slots().usage}

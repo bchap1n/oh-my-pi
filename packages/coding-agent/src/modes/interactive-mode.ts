@@ -404,10 +404,13 @@ import {
 	cfgArchiveEnabled,
 	cfgCommitEnabled,
 	cfgComputerEnabled,
+	cfgPowerShellComposerControl,
+	cfgPowerShellShellPath,
 	cfgRatchetEnabled,
 	cfgReadToolResultPreview,
 	cfgTasksTodoClearDelay,
 } from "../tools/settings";
+import { hasPowerShellRuntime, type PowerShellSessionState } from "../tools/powershell";
 import { cfgTaskShowResolvedModelBadge, cfgWorktreeOnExit, cfgWorktreeOnStart } from "../task/settings";
 import { cfgMcpRenderMarkdownResults } from "../mcp/settings";
 import {
@@ -2124,6 +2127,20 @@ export class InteractiveMode implements InteractiveModeContext {
 		this.#eventBusUnsubscribers.push(cfgComposerProviderIcon.listen(settings, on => showProviderIcon.set(on)));
 		const bar = signal(cfgComposerBar.get(settings));
 		this.#eventBusUnsubscribers.push(cfgComposerBar.listen(settings, items => bar.set(items)));
+		const showPowerShellControl = signal(cfgPowerShellComposerControl.get(settings));
+		this.#eventBusUnsubscribers.push(
+			cfgPowerShellComposerControl.listen(settings, on => showPowerShellControl.set(on)),
+		);
+		const powerShellAvailable = signal(false);
+		const refreshPowerShellRuntime = () => {
+			void hasPowerShellRuntime(settings).then(available => powerShellAvailable.set(available));
+		};
+		refreshPowerShellRuntime();
+		this.#eventBusUnsubscribers.push(cfgPowerShellShellPath.listen(settings, refreshPowerShellRuntime));
+		const powerShellState = signal<PowerShellSessionState>(this.session.getPowerShellState());
+		this.#eventBusUnsubscribers.push(
+			this.session.onPowerShellStateChange(() => powerShellState.set(this.session.getPowerShellState())),
+		);
 		const showUsage = () => void this.handleUsageCommand();
 		let choices: { session: AgentViewSession; model?: Model; levels: readonly string[] } | undefined;
 		this.#frame.setStatusLine(this.statusLine, {
@@ -2148,9 +2165,12 @@ export class InteractiveMode implements InteractiveModeContext {
 				"status.tree": () => void this.showTreeSelector(),
 				"thinking.cycle": () => this.#inputController.cycleThinkingFromComposer(),
 				"thinking.set": value => this.#inputController.setThinkingFromComposer(value),
+				"powershell.cycle": () => void this.session.cyclePowerShellVisibility(),
+				"powershell.edition": () => this.session.togglePowerShellEdition(),
 				"session.move": dir => void this.handleMoveCommand(dir),
 				"dictation.toggle": () => void this.#toggleComposerDictation(),
 			},
+			powershell: () => (showPowerShellControl() && powerShellAvailable() ? powerShellState() : undefined),
 			rate: () => (showRate() ? this.statusLine.composerRate() : undefined),
 			providerIcon: showProviderIcon,
 			bar,

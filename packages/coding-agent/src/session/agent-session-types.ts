@@ -329,6 +329,8 @@ export interface AgentSessionConfig {
 	createThinkTool?: () => Promise<AgentTool | null>;
 	/** Creates the native `video_read` tool when a model switch lands on a model that supports it. */
 	createVideoReadTool?: () => Promise<AgentTool | null>;
+	/** Creates the `powershell` tool on demand for `%`/`%%` prompt runs while PowerShell is hidden from the model. */
+	createPowerShellTool?: () => Promise<AgentTool | null>;
 	/** Model registry for API key resolution and model discovery. */
 	modelRegistry: ModelRegistry;
 	/**

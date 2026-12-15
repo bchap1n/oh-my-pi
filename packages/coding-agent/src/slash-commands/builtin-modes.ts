@@ -614,6 +614,65 @@ export const BUILTIN_MODE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 		}).handle,
 	},
 	{
+		name: "ps",
+		aliases: ["powershell"],
+		inline: true,
+		icon: "action",
+		description: "Switch session PowerShell visibility (disc/ess/hidden) and edition (pwsh/powershell)",
+		acpDescription: "Switch session PowerShell mode or edition",
+		acpInputHint: "[disc|ess|hidden|pwsh|powershell|reset|status]",
+		subcommands: subcommands({
+			disc: inlineChoice("Mount powershell as a discoverable bash command for this session"),
+			ess: inlineChoice("Expose powershell as a top-level tool for this session"),
+			hidden: inlineChoice("Hide powershell from the model while keeping warm hosts and %"),
+			pwsh: inlineChoice("Use PowerShell 7+ (pwsh) as default edition for this session"),
+			powershell: inlineChoice("Use Windows PowerShell 5.1 (powershell.exe) as default edition for this session"),
+			reset: inlineChoice("Dispose pooled PowerShell hosts for this session"),
+			status: inlineChoice("Show current session PowerShell mode and edition"),
+		}),
+		allowArgs: true,
+		getTuiAutocompleteDescription: runtime => {
+			const { visibility, edition } = runtime.ctx.session.getPowerShellState();
+			return `PowerShell: ${visibility} · ${edition}`;
+		},
+		...replyHandlers("Usage: /ps [disc|ess|hidden|cycle|pwsh|powershell|reset|status]", async (args, session) => {
+			const arg = args.trim().toLowerCase();
+			if (!arg || arg === "status") {
+				const { visibility, edition } = session.getPowerShellState();
+				return `PowerShell: ${visibility} · ${edition} (session-only; defaults from settings).`;
+			}
+			if (arg === "disc" || arg === "discoverable") {
+				await session.setPowerShellVisibility("discoverable");
+				return `PowerShell set to discoverable · ${session.getPowerShellEdition()} for this session.`;
+			}
+			if (arg === "ess" || arg === "essential") {
+				await session.setPowerShellVisibility("essential");
+				return `PowerShell set to essential · ${session.getPowerShellEdition()} for this session.`;
+			}
+			if (arg === "hide" || arg === "hidden" || arg === "off") {
+				await session.setPowerShellVisibility("hidden");
+				return `PowerShell hidden from model (${session.getPowerShellEdition()}; % still active) for this session.`;
+			}
+			if (arg === "cycle") {
+				const next = await session.cyclePowerShellVisibility();
+				return `PowerShell set to ${next} · ${session.getPowerShellEdition()} for this session.`;
+			}
+			if (arg === "pwsh") {
+				session.setPowerShellEdition("pwsh");
+				return `PowerShell edition set to pwsh (${session.getPowerShellVisibility()}) for this session.`;
+			}
+			if (arg === "powershell" || arg === "ps5") {
+				session.setPowerShellEdition("powershell");
+				return `PowerShell edition set to powershell (${session.getPowerShellVisibility()}) for this session.`;
+			}
+			if (arg === "reset") {
+				await session.resetPowerShellHosts();
+				return "Disposed pooled PowerShell hosts for this session.";
+			}
+			return undefined;
+		}),
+	},
+	{
 		name: "ratchet",
 		icon: "loop",
 		description: "Build (or reuse) an eval for an LLM flow, then hillclimb it unattended",

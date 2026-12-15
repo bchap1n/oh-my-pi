@@ -1559,7 +1559,33 @@ export const cfgPowerShellEnabled = register({
 		tab: "tools",
 		group: "Available Tools",
 		label: "PowerShell",
-		description: "Enable the persistent PowerShell tool",
+		description: "Enable the persistent PowerShell tool for the model at session start",
+	},
+});
+
+export const cfgPowerShellLoadMode = register({
+	id: "powershell.loadMode",
+	type: "enum",
+	values: ["discoverable", "essential"] as const,
+	default: "discoverable" as const,
+	ui: {
+		tab: "tools",
+		group: "PowerShell",
+		label: "PowerShell Load Mode",
+		description:
+			"How the powershell tool is presented to the model when enabled. Discoverable mounts it as a tool command inside bash (when Tool Commands is on), keeping bash as the primary top-level shell. Essential exposes it top-level alongside bash on every turn",
+		options: [
+			{
+				value: "discoverable",
+				label: "Discoverable",
+				description: "Default; mount as a bash tool command so bash stays the primary shell",
+			},
+			{
+				value: "essential",
+				label: "Essential",
+				description: "Expose top-level alongside bash on every turn",
+			},
+		],
 	},
 });
 
@@ -1570,10 +1596,23 @@ export const cfgPowerShellDefaultEdition = register({
 	default: "pwsh" as const,
 	ui: {
 		tab: "tools",
-		group: "Available Tools",
+		group: "PowerShell",
 		label: "Default PowerShell Edition",
 		description:
 			"Which PowerShell backend a powershell tool call uses when it doesn't request one explicitly: pwsh (PowerShell 7+) or powershell (Windows PowerShell 5.1, powershell.exe). Each edition gets its own pooled host per session, so both can run side by side",
+	},
+});
+
+export const cfgPowerShellComposerControl = register({
+	id: "powershell.composerControl",
+	type: "boolean",
+	default: false,
+	ui: {
+		tab: "tools",
+		group: "PowerShell",
+		label: "PowerShell Composer Toggle",
+		description:
+			"In the native composer bar, show a split toggle after the effort chip to switch PowerShell visibility (disc / ess / hidden) and edition (pwsh / powershell) for the current session. Works even when PowerShell is disabled at startup",
 	},
 });
 
@@ -1604,6 +1643,7 @@ export const cfgBuiltinToolGates = combine({
 	launch: cfgLaunchEnabled,
 	lsp: cfgLspEnabled,
 	powershell: cfgPowerShellEnabled,
+	powershellLoadMode: cfgPowerShellLoadMode,
 	security: cfgSecurityEnabled,
 	taskMaxRecursionDepth: cfgTaskMaxRecursionDepth,
 	todo: cfgTodoEnabled,

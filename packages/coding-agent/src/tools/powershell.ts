@@ -22,10 +22,12 @@ import {
 	cfgPowerShellDefaultEdition,
 	cfgPowerShellHistoryDepth,
 	cfgPowerShellIdleTtlMs,
+	cfgPowerShellLoadMode,
 	cfgPowerShellOutputWidth,
 	cfgPowerShellShellPath,
 	cfgToolsMaxTimeout,
 } from "./settings";
+import type { Settings } from "../config/settings";
 import { ToolAbortError, throwIfAborted } from "./tool-errors";
 import { toolResult } from "./tool-result";
 import { clampTimeout } from "./tool-timeouts";
@@ -45,6 +47,18 @@ const powershellSchema = type({
 type PowerShellToolParams = typeof powershellSchema.infer;
 
 export type PowerShellHostMode = "session" | "ephemeral" | "new-session";
+
+/** How the `powershell` tool is exposed to the model when visible. */
+export type PowerShellLoadMode = "discoverable" | "essential";
+
+/** Session-level visibility state for the `powershell` tool. */
+export type PowerShellVisibility = PowerShellLoadMode | "hidden";
+
+/** Effective session PowerShell state shown in the composer toggle and `/ps`. */
+export interface PowerShellSessionState {
+	readonly visibility: PowerShellVisibility;
+	readonly edition: PowerShellEdition;
+}
 
 export interface PowerShellToolDetails {
 	meta?: OutputMeta;
@@ -102,10 +116,14 @@ export class PowerShellTool implements AgentTool<typeof powershellSchema, PowerS
 	// still pick `edition` over shelling out to pwsh/powershell.exe from bash.
 	get summary(): string {
 		return prompt.render(powershellSummary, {
-			defaultEdition: cfgPowerShellDefaultEdition.get(this.session.settings),
+			defaultEdition: this.#defaultEdition(),
 		});
 	}
-	readonly loadMode = "essential";
+	get loadMode(): PowerShellLoadMode {
+		const visibility = this.session.getPowerShellVisibility?.();
+		if (visibility === "discoverable" || visibility === "essential") return visibility;
+		return cfgPowerShellLoadMode.get(this.session.settings);
+	}
 	readonly label = "PowerShell";
 	readonly parameters = powershellSchema;
 	// Ephemeral runs share nothing (own process, own runspace, never pooled),
@@ -120,6 +138,10 @@ export class PowerShellTool implements AgentTool<typeof powershellSchema, PowerS
 
 	constructor(private readonly session: ToolSession) {
 		this.description = prompt.render(powershellDescription);
+	}
+
+	#defaultEdition(): PowerShellEdition {
+		return this.session.getPowerShellEdition?.() ?? cfgPowerShellDefaultEdition.get(this.session.settings);
 	}
 
 	async execute(
@@ -137,7 +159,7 @@ export class PowerShellTool implements AgentTool<typeof powershellSchema, PowerS
 	): Promise<AgentToolResult<PowerShellToolDetails>> {
 		const settings = this.session.settings;
 		const timeoutSec = clampTimeout("powershell", rawTimeout, cfgToolsMaxTimeout.get(settings));
-		const edition: PowerShellEdition = requestedEdition ?? cfgPowerShellDefaultEdition.get(settings);
+		const edition: PowerShellEdition = requestedEdition ?? this.#defaultEdition();
 
 		const spawnOptions = {
 			cwd: this.session.cwd,
@@ -282,11 +304,15 @@ export class PowerShellTool implements AgentTool<typeof powershellSchema, PowerS
 	}
 }
 
-/** Factory: only expose the tool when at least one PowerShell edition is resolvable. */
-export async function loadPowerShellTool(session: ToolSession): Promise<PowerShellTool | null> {
-	const settings = session.settings;
+/** Check whether at least one PowerShell runtime (`pwsh` or `powershell.exe`) resolves on PATH. */
+export async function hasPowerShellRuntime(settings: Settings): Promise<boolean> {
 	const pwshPath = cfgPowerShellShellPath.get(settings)?.trim() || "pwsh";
 	const [pwshResolved, windowsResolved] = await Promise.all([$which(pwshPath), $which("powershell.exe")]);
-	if (!pwshResolved && !windowsResolved) return null;
+	return Boolean(pwshResolved || windowsResolved);
+}
+
+/** Factory: only expose the tool when at least one PowerShell edition is resolvable. */
+export async function loadPowerShellTool(session: ToolSession): Promise<PowerShellTool | null> {
+	if (!(await hasPowerShellRuntime(session.settings))) return null;
 	return new PowerShellTool(session);
 }

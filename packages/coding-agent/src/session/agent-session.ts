@@ -326,7 +326,13 @@ import {
 	revokeComputerControlForOwner,
 } from "../tools/computer/owner-state";
 import { isAutoQaEnabled } from "../tools/report-tool-issue";
-import { disposePsHostSession, POWERSHELL_EDITIONS, psHostEditionKey } from "../tools/pshost-manager";
+import {
+	disposePsHostSession,
+	type PowerShellEdition,
+	POWERSHELL_EDITIONS,
+	psHostEditionKey,
+} from "../tools/pshost-manager";
+import type { PowerShellSessionState, PowerShellVisibility } from "../tools/powershell";
 import {
 	buildResolveReminderMessage,
 	buildResolveUnsatisfiedNotice,
@@ -775,6 +781,10 @@ import {
 	cfgArchiveEnabled,
 	cfgCommitEnabled,
 	cfgComputerEnabled,
+	cfgPowerShellComposerControl,
+	cfgPowerShellDefaultEdition,
+	cfgPowerShellEnabled,
+	cfgPowerShellLoadMode,
 	cfgRatchetEnabled,
 	cfgDevAutoqa,
 	cfgDevAutoqaConsent,
@@ -1518,6 +1528,16 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	readonly #imageDescriptions: ImageDescriptions | undefined;
 	/** Live `%`/`%%` PowerShell runs, so Esc and dispose can abort them. */
 	readonly #powerShellAborts = new Set<AbortController>();
+	/** Session-only PowerShell visibility override (`undefined` follows settings). */
+	#powerShellVisibilityOverride: PowerShellVisibility | undefined;
+	/** Session-only PowerShell default edition override (`undefined` follows settings). */
+	#powerShellEditionOverride: PowerShellEdition | undefined;
+	/** Factory used to execute `%`/`%%` commands while PowerShell is hidden from the model. */
+	readonly #createPowerShellTool: (() => Promise<AgentTool | null>) | undefined;
+	/** Cached tool instance for `%`/`%%` prompt execution while hidden. */
+	#hiddenPowerShellTool: AgentTool | undefined;
+	/** Listeners notified when effective session PowerShell visibility or edition changes. */
+	readonly #powerShellStateListeners = new Set<() => void>();
 	/** Manager owned by this top-level session; subagents borrow but never dispose it. */
 	readonly #ownedAsyncJobManager: AsyncJobManager | undefined;
 	/** Manager of this session's root, used for its own job queries and deliveries. */
@@ -3339,6 +3359,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			sessionAgents: () => this.getSessionAgents(),
 			waitForUser: dialog => this.waitForUser(dialog),
 		};
+		this.#createPowerShellTool = config.createPowerShellTool;
 		this.#tools = new SessionTools(sessionToolsHost, {
 			autoApprove: config.autoApprove,
 			toolRegistry: config.toolRegistry,
@@ -3888,6 +3909,19 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		cfgDisasmBackend.listen(this, backend =>
 			this.#reconcileEvalPreludeSetting("disassembler.backend", backend !== undefined),
 		);
+		cfgPowerShellEnabled.listen(this, enabled => {
+			this.#powerShellVisibilityOverride = undefined;
+			if (!enabled) void this.#disposePsHost(this.sessionManager.getSessionId());
+			this.#notifyPowerShellStateChanged();
+		});
+		cfgPowerShellLoadMode.listen(this, () => {
+			this.#powerShellVisibilityOverride = undefined;
+			this.#notifyPowerShellStateChanged();
+		});
+		cfgPowerShellDefaultEdition.listen(this, () => {
+			this.#powerShellEditionOverride = undefined;
+			this.#notifyPowerShellStateChanged();
+		});
 		cfgBrowserIdleCloseSec.listen(this, seconds => {
 			const ownerId = this.sessionManager.getSessionId() ?? "";
 			// Any change invalidates the armed deadline: cancel first (its
@@ -9378,8 +9412,105 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	 * SDK runs it whenever a gating setting changes; other runtime owners may call it
 	 * after changing an input the gate reads.
 	 */
-	reconcileBuiltinTools(options?: { refreshPrompt?: boolean }): Promise<void> {
+	reconcileBuiltinTools(options?: { refreshPrompt?: boolean; repartition?: boolean }): Promise<void> {
 		return this.#tools.reconcileBuiltinTools(options);
+	}
+
+	/** Session-only PowerShell visibility override, or undefined when following settings. */
+	get powerShellVisibilityOverride(): PowerShellVisibility | undefined {
+		return this.#powerShellVisibilityOverride;
+	}
+
+	/** Session-only PowerShell default edition override, or undefined when following settings. */
+	get powerShellEditionOverride(): PowerShellEdition | undefined {
+		return this.#powerShellEditionOverride;
+	}
+
+	/** Effective PowerShell visibility for this session (`discoverable`, `essential`, or `hidden`). */
+	getPowerShellVisibility(): PowerShellVisibility {
+		if (this.#powerShellVisibilityOverride !== undefined) return this.#powerShellVisibilityOverride;
+		if (!cfgPowerShellEnabled.get(this.settings)) return "hidden";
+		return cfgPowerShellLoadMode.get(this.settings);
+	}
+
+	/** Effective PowerShell default edition for this session (`pwsh` or `powershell`). */
+	getPowerShellEdition(): PowerShellEdition {
+		return this.#powerShellEditionOverride ?? cfgPowerShellDefaultEdition.get(this.settings);
+	}
+
+	/** Combined session PowerShell visibility and edition state. */
+	getPowerShellState(): PowerShellSessionState {
+		return {
+			visibility: this.getPowerShellVisibility(),
+			edition: this.getPowerShellEdition(),
+		};
+	}
+
+	/** Subscribe to changes in session PowerShell visibility or edition. */
+	onPowerShellStateChange(listener: () => void): () => void {
+		this.#powerShellStateListeners.add(listener);
+		return () => {
+			this.#powerShellStateListeners.delete(listener);
+		};
+	}
+
+	#notifyPowerShellStateChanged(): void {
+		for (const listener of this.#powerShellStateListeners) listener();
+	}
+
+	/**
+	 * Sets a session-only PowerShell visibility override without mutating settings.
+	 * Switching to `hidden` removes the tool from the model while keeping pooled hosts warm.
+	 */
+	async setPowerShellVisibility(visibility: PowerShellVisibility | undefined): Promise<void> {
+		this.#powerShellVisibilityOverride = visibility;
+		await this.reconcileBuiltinTools({ refreshPrompt: false, repartition: true });
+		this.#notifyPowerShellStateChanged();
+	}
+
+	/** Cycles session-only PowerShell visibility: discoverable -> essential -> hidden -> discoverable. */
+	async cyclePowerShellVisibility(): Promise<PowerShellVisibility> {
+		const current = this.getPowerShellVisibility();
+		const next: PowerShellVisibility =
+			current === "discoverable" ? "essential" : current === "essential" ? "hidden" : "discoverable";
+		await this.setPowerShellVisibility(next);
+		return next;
+	}
+
+	/** Sets a session-only PowerShell default edition override without mutating settings. */
+	setPowerShellEdition(edition: PowerShellEdition | undefined): void {
+		this.#powerShellEditionOverride = edition;
+		void this.#tools.proposeHeadRefresh();
+		this.#notifyPowerShellStateChanged();
+	}
+
+	/** Toggles session-only PowerShell default edition between `pwsh` and `powershell`. */
+	togglePowerShellEdition(): PowerShellEdition {
+		const next: PowerShellEdition = this.getPowerShellEdition() === "pwsh" ? "powershell" : "pwsh";
+		this.setPowerShellEdition(next);
+		return next;
+	}
+
+	/** Disposes all pooled PowerShell hosts owned by this session. */
+	async resetPowerShellHosts(): Promise<void> {
+		await this.#disposePsHost(this.sessionManager.getSessionId());
+	}
+
+	#isPowerShellPromptAllowed(): boolean {
+		return (
+			cfgPowerShellEnabled.get(this.settings) ||
+			cfgPowerShellComposerControl.get(this.settings) ||
+			this.#powerShellVisibilityOverride !== undefined
+		);
+	}
+
+	async #resolveHiddenPowerShellTool(): Promise<AgentTool | undefined> {
+		if (!this.#isPowerShellPromptAllowed()) return undefined;
+		if (!this.#hiddenPowerShellTool) {
+			const created = await this.#createPowerShellTool?.();
+			if (created) this.#hiddenPowerShellTool = created;
+		}
+		return this.#hiddenPowerShellTool;
 	}
 
 	/** Seeds the startup head's signature after SDK session closures finish binding. */
@@ -16504,8 +16635,16 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		onChunk?: (chunk: string) => void,
 		options?: { excludeFromContext?: boolean; onRecorded?: (message: BashExecutionMessage) => void },
 	): Promise<BashResult> {
-		const tool = this.#tools.getToolForEvalBridge("powershell");
-		if (!tool) throw new Error("PowerShell is unavailable: no pwsh executable was found");
+		const activeTool = this.#tools.getToolForEvalBridge("powershell");
+		const tool = activeTool ?? (await this.#resolveHiddenPowerShellTool());
+		if (!tool) {
+			if (!this.#isPowerShellPromptAllowed()) {
+				throw new Error(
+					"PowerShell is disabled in settings (enable powershell.enabled, powershell.composerControl, or /ps)",
+				);
+			}
+			throw new Error("PowerShell is unavailable: no pwsh or powershell.exe executable was found");
+		}
 		const abortController = new AbortController();
 		this.#powerShellAborts.add(abortController);
 		let output = "";

@@ -3102,7 +3102,10 @@ export class SessionTools {
 	 * early, and a warm head stays held while the roster change rides its notices.
 	 * Unrelated selections and MCP/extension tools are preserved.
 	 */
-	reconcileBuiltinTools({ refreshPrompt = true }: { refreshPrompt?: boolean } = {}): Promise<void> {
+	reconcileBuiltinTools({
+		refreshPrompt = true,
+		repartition = false,
+	}: { refreshPrompt?: boolean; repartition?: boolean } = {}): Promise<void> {
 		return this.runToolRegistryMutation(async () => {
 			const reconcile = this.#reconcileSettingsGatedTools;
 			if (!reconcile || this.#host.isDisposed()) return;
@@ -3124,7 +3127,7 @@ export class SessionTools {
 				if (delta.toolCommands) delta.toolCommands.decorateExecution = tool => this.#wrapToolForAcpPermission(tool);
 			}
 			const hasDelta = toolCommandChanged || delta.added.length > 0 || delta.removed.length > 0;
-			if (!refreshPrompt && !hasDelta) return;
+			if (!refreshPrompt && !hasDelta && !repartition) return;
 			await this.#applyActiveToolsByName([...enabled]);
 		});
 	}

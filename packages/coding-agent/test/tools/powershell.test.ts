@@ -619,21 +619,49 @@ suite("PowerShellTool (persistent host)", () => {
 		expect(elapsedMs).toBeLessThan(15_000);
 	});
 
-	test("an enabled tool is listed at the top level, not under xd://", async () => {
-		const sessionWith = (overrides: Record<string, unknown>) =>
+	test("an enabled tool defaults to discoverable (mounted command) and promotes to top level when essential", async () => {
+		const sessionWith = (overrides: Record<string, unknown>, extra?: Partial<ToolSession>) =>
 			({
 				cwd: process.cwd(),
 				hasUI: false,
 				getSessionFile: () => null,
 				getSessionSpawns: () => "*",
 				settings: Settings.isolated(overrides),
+				...extra,
 			}) as unknown as ToolSession;
 
-		const enabled = await createTools(sessionWith({ "powershell.enabled": true }));
-		expect(enabled.map(tool => tool.name)).toContain("powershell");
+		// Default loadMode ("discoverable"): mounted as a bash tool command, not top-level.
+		const discoverableSession = sessionWith({ "powershell.enabled": true });
+		const discoverableTools = await createTools(discoverableSession);
+		expect(discoverableTools.map(tool => tool.name)).not.toContain("powershell");
+		expect(discoverableSession.toolCommands?.mountedNames.has("powershell")).toBe(true);
 
-		const disabled = await createTools(sessionWith({}));
+		// Explicit loadMode ("essential"): listed at the top level, not mounted.
+		const essentialSession = sessionWith({ "powershell.enabled": true, "powershell.loadMode": "essential" });
+		const essentialTools = await createTools(essentialSession);
+		expect(essentialTools.map(tool => tool.name)).toContain("powershell");
+		expect(essentialSession.toolCommands?.mountedNames.has("powershell")).toBe(false);
+
+		// Session-only visibility override overrides settings without mutating them.
+		const overrideEssentialSession = sessionWith(
+			{ "powershell.enabled": false },
+			{ getPowerShellVisibility: () => "essential" },
+		);
+		const overrideEssentialTools = await createTools(overrideEssentialSession);
+		expect(overrideEssentialTools.map(tool => tool.name)).toContain("powershell");
+
+		const overrideHiddenSession = sessionWith(
+			{ "powershell.enabled": true, "powershell.loadMode": "essential" },
+			{ getPowerShellVisibility: () => "hidden" },
+		);
+		const overrideHiddenTools = await createTools(overrideHiddenSession);
+		expect(overrideHiddenTools.map(tool => tool.name)).not.toContain("powershell");
+		expect(overrideHiddenSession.toolCommands?.mountedNames.has("powershell")).toBe(false);
+
+		const disabledSession = sessionWith({});
+		const disabled = await createTools(disabledSession);
 		expect(disabled.map(tool => tool.name)).not.toContain("powershell");
+		expect(disabledSession.toolCommands?.mountedNames.has("powershell")).toBe(false);
 	});
 
 	test("hosts run with the non-interactive environment", async () => {
