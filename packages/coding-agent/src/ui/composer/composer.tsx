@@ -193,7 +193,7 @@ export interface ComposerState {
  * tangent's. The terminal's status line shows it in the brand's place ({@link Composer.draftMode}).
  */
 export type ComposerDraftMode =
-	| { readonly kind: "bash" | "python" | "btw"; readonly excluded?: boolean }
+	| { readonly kind: "bash" | "powershell" | "python" | "btw"; readonly excluded?: boolean }
 	| { readonly kind: "tangent"; readonly id: string };
 
 /** The pending compaction's target budget (`<64k`), as Tern's context mark names it. */
