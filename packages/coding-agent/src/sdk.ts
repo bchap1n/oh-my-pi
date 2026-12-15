@@ -3201,6 +3201,8 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 			getPlanReferencePath: () => session?.getPlanReferencePath() ?? "local://PLAN.md",
 			getGoalModeState: () => session?.getGoalModeState(),
 			getGoalRuntime: () => session?.goalRuntime,
+			getPowerShellVisibility: () => session?.powerShellVisibilityOverride,
+			getPowerShellEdition: () => session?.powerShellEditionOverride,
 			getUsageStatistics: () => sessionManager.getUsageStatistics(),
 			getTurnBudget: () => sessionManager.getTurnBudget(),
 			recordEvalSubagentUsage: output => sessionManager.recordEvalSubagentOutput(output),
@@ -6442,6 +6444,9 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 			createVideoReadTool: restrictToolNames
 				? undefined
 				: async () => (await HIDDEN_TOOLS.video_read(toolSession)) ?? null,
+			createPowerShellTool: restrictToolNames
+				? undefined
+				: async () => (await BUILTIN_TOOLS.powershell(toolSession)) ?? null,
 			createVibeTools:
 				(options.taskDepth ?? 0) === 0 && !options.parentTaskPrefix
 					? () => {

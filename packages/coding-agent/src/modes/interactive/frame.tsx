@@ -33,7 +33,9 @@ import { currentTheme } from "@oh-my-pi/pi-tui/theme/runtime";
 import { getBlobsDir } from "@oh-my-pi/pi-utils";
 import { BlobStore, terminalBlobFiles } from "../../session/blob-store";
 import { takeHibernationWake } from "../../utils/hibernation-wake";
+import type { TspTone } from "@oh-my-pi/pi-wire";
 import { setTerminalSymbolPreset } from "../../ui/theme/service";
+import type { PowerShellSessionState } from "../../tools/powershell";
 import type { Keybinding } from "../../config/keybindings/app-keybindings";
 import { getKeybindings } from "../../config/keybindings/keybindings";
 import { configuredProviderIcon, PROVIDER_ICON_SIDE, ternLogo } from "../../config/provider-icons";
@@ -141,6 +143,8 @@ export interface AppFrameOptions {
 interface LiveBar {
 	readonly actions: ComposerBarRoutes;
 	readonly effortLevels?: Accessor<readonly string[]>;
+	/** `powershell.composerControl`: session-only PowerShell visibility + edition split toggle. */
+	readonly powershell?: Accessor<PowerShellSessionState | undefined>;
 	readonly rate?: Accessor<number | undefined>;
 	/** `composer.providerIcon`: lead the model name with the provider's configured icon. */
 	readonly providerIcon?: Accessor<boolean>;
@@ -494,6 +498,52 @@ export class AppFrame {
 					</row>
 				);
 			},
+			powershell: () => {
+				const state = this.#barLive()?.powershell?.();
+				if (!state) return undefined;
+				const hidden = state.visibility === "hidden";
+				const visLabel =
+					state.visibility === "discoverable" ? "disc" : state.visibility === "essential" ? "ess" : "hidden";
+				const visTone: TspTone =
+					state.visibility === "essential" ? "accent" : state.visibility === "discoverable" ? "info" : "muted";
+				const visTitle =
+					state.visibility === "discoverable"
+						? "PowerShell: discoverable (mounted bash command) — click for essential"
+						: state.visibility === "essential"
+							? "PowerShell: essential (top-level tool) — click to hide from model"
+							: "PowerShell: hidden from model (% still works) — click for discoverable";
+				const editionTone: TspTone = hidden ? "muted" : state.edition === "pwsh" ? "info" : "warning";
+				const editionTitle = `PowerShell edition: ${state.edition === "pwsh" ? "pwsh (7+)" : "powershell (5.1)"} — click to switch`;
+				return (
+					<buttons
+						key="powershell"
+						role="omp.composer.powershell"
+						variant="joined"
+						size="sm"
+						label="PowerShell controls"
+					>
+						<button
+							key="visibility"
+							role="omp.composer.powershell.visibility"
+							icon="powershell"
+							text={visLabel}
+							tone={visTone}
+							on={!hidden}
+							title={visTitle}
+							actions={{ click: "powershell.cycle" }}
+						/>
+						<button
+							key="edition"
+							role="omp.composer.powershell.edition"
+							text={state.edition}
+							tone={editionTone}
+							on={!hidden}
+							title={editionTitle}
+							actions={{ click: "powershell.edition" }}
+						/>
+					</buttons>
+				);
+			},
 			rate: () => {
 				const value = this.#barLive()?.rate?.();
 				return value === undefined ? undefined : (
@@ -528,22 +578,22 @@ export class AppFrame {
 							[
 								<icon key="icon" name={state === "recording" ? "stop" : "mic"} />,
 								state === "recording" &&
-									(nativeRendering() ? (
-										// Natively the voice as a wave and the time recorded say "recording".
-										[
-											<meter
-												key="wave"
-												role="omp.composer.dictation.wave"
-												value={() => this.dictationLevel()}
-												style="wave"
-												size="sm"
-												tone="error"
-											/>,
-											<elapsed key="time" age={0} format="clock" />,
-										]
-									) : (
-										<text key="label" text="Recording · Stop" wrap="none" />
-									)),
+								(nativeRendering() ? (
+									// Natively the voice as a wave and the time recorded say "recording".
+									[
+										<meter
+											key="wave"
+											role="omp.composer.dictation.wave"
+											value={() => this.dictationLevel()}
+											style="wave"
+											size="sm"
+											tone="error"
+										/>,
+										<elapsed key="time" age={0} format="clock" />,
+									]
+								) : (
+									<text key="label" text="Recording · Stop" wrap="none" />
+								)),
 							]
 						)}
 					</row>

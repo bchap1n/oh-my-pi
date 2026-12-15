@@ -92,6 +92,8 @@ const COMPOSER_BAR_ACTIONS = [
 	"status.tree",
 	"thinking.cycle",
 	"thinking.set",
+	"powershell.cycle",
+	"powershell.edition",
 	"session.move",
 	"dictation.toggle",
 ] as const;
