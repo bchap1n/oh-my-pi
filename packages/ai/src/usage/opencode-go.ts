@@ -44,6 +44,13 @@ function normalizeBaseUrl(baseUrl?: string): string {
 	return trimmed.replace(/\/v1$/i, "") || DEFAULT_ENDPOINT;
 }
 
+/** Whether `baseUrl` points at OpenCode's own endpoint rather than a custom gateway. */
+function isFirstPartyBaseUrl(baseUrl?: string): boolean {
+	const trimmed = baseUrl?.trim();
+	if (!trimmed) return true;
+	return URL.parse(trimmed)?.hostname === FIRST_PARTY_HOST;
+}
+
 function resolveStatus(windowStatus: unknown, usedFraction: number): UsageStatus {
 	if (windowStatus === "rate-limited") return "exhausted";
 	if (usedFraction >= 1) return "exhausted";
@@ -187,6 +194,7 @@ export const opencodeGoUsageProvider: UsageProvider = {
 	fetchUsage: fetchOpenCodeGoUsage,
 	supports: params => params.provider === OPENCODE_GO_PROVIDER && params.credential.type === "api_key",
 	validatesCredentials: true,
+	acceptsConfiguredKey: isFirstPartyBaseUrl,
 };
 
 /**

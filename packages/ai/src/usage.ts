@@ -482,6 +482,14 @@ export interface UsageProvider {
 	 * auth cascade) instead of every stored credential.
 	 */
 	usesRequestKey?: boolean;
+	/**
+	 * Whether a `models.yml` `apiKey` may be used for usage probes against
+	 * `baseUrl`. Built-in adapters return true only for their own first-party
+	 * host, so a key configured for a custom gateway is never sent to the
+	 * public usage endpoint. Undefined means only registered or runtime
+	 * adapters may use a configured key.
+	 */
+	acceptsConfiguredKey?(baseUrl?: string): boolean;
 }
 
 /** Request context used when ranking usage for a specific model. */
