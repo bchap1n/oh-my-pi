@@ -169,7 +169,7 @@ export interface ComposerState {
 	 * whole) and the composer's role names the mode
 	 * (`omp.editor.<kind>`; btw's is `omp.editor.btw-ask`).
 	 */
-	readonly shell?: { readonly kind: "bash" | "python" | "btw"; readonly excluded?: boolean };
+	readonly shell?: { readonly kind: "bash" | "powershell" | "python" | "btw"; readonly excluded?: boolean };
 	/** Drafts go to the `/btw` note the user clicked, as its follow-ups: role `omp.editor.btw`, a `btw` chip that leads back to the chat. */
 	readonly btw?: boolean;
 	/** Drafts go to this `/tan` tangent, whose card the user clicked: a `tan <id>` chip that leads back to Main. */
@@ -193,7 +193,7 @@ export interface ComposerState {
  * tangent's. The terminal's status line shows it in the brand's place ({@link Composer.draftMode}).
  */
 export type ComposerDraftMode =
-	| { readonly kind: "bash" | "python" | "btw"; readonly excluded?: boolean }
+	| { readonly kind: "bash" | "powershell" | "python" | "btw"; readonly excluded?: boolean }
 	| { readonly kind: "tangent"; readonly id: string };
 
 /** The pending compaction's target budget (`<64k`), as Tern's context mark names it. */
@@ -233,6 +233,8 @@ export interface ComposerSlots {
 	readonly model?: JSXNode;
 	/** The thinking level's own chip (when the model chip does not carry it). */
 	readonly effort?: JSXNode;
+	/** Session-only PowerShell visibility + edition split control (`powershell.composerControl`). */
+	readonly powershell?: JSXNode;
 	readonly rate?: JSXNode;
 	/** The flexible status facts (a spacer keeps Send at the end without them). */
 	readonly extras?: JSXNode;
@@ -414,16 +416,18 @@ function isVisionAtomPart(
 }
 
 const KILL_RING_LIMIT = 60;
-const SHELL_SIGIL = /^(\s*)(!!?|\$\$?|\?)[ \t]?/;
+const SHELL_SIGIL = /^(\s*)(!!?|\$\$?|%%?|\?)[ \t]?/;
 /** Where `text`'s leading shell or `/btw` sigil ends, with the blanks around it (0 without one). */
 const sigilEnd = (text: string): number => SHELL_SIGIL.exec(text)?.[0].length ?? 0;
-const SHELL_TITLES: Record<"bash" | "python" | "btw", string> = {
+const SHELL_TITLES: Record<"bash" | "powershell" | "python" | "btw", string> = {
 	bash: "Runs in your shell",
+	powershell: "Runs in PowerShell",
 	python: "Runs in Python",
 	btw: "Asks a /btw side question",
 };
-const SHELL_ICONS: Record<"bash" | "python" | "btw", string> = {
+const SHELL_ICONS: Record<"bash" | "powershell" | "python" | "btw", string> = {
 	bash: "bash",
+	powershell: "powershell",
 	python: "python",
 	btw: "question",
 };
@@ -3023,7 +3027,7 @@ export class Composer {
 						: chipHref(chip.link?.path, chip.link?.line);
 				out.push({ from, to, s: chip.style, fg: chip.fg, whole: true, ...(href ? { href } : {}) });
 			}
-			if (kind === "bash" || kind === "python") return out;
+			if (kind === "bash" || kind === "python" || kind === "powershell") return out;
 			for (const d of extra) {
 				if (d.gradient && d.gradient.stops.length > 0) out.push(...gradientRanges(text, d, d.gradient));
 				else
@@ -3465,6 +3469,7 @@ export class Composer {
 				>
 					{() => this.#slots().model}
 					{() => this.#slots().effort}
+					{() => this.#slots().powershell}
 					{() => this.#slots().rate}
 					{() => this.#slots().extras ?? <row key="gap" grow={1} />}
 					{() => this.#slots().usage}

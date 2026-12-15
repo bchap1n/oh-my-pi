@@ -1551,6 +1551,77 @@ export const cfgDevAutoqaConsent = register({
 	default: "unset" as const,
 });
 
+export const cfgPowerShellEnabled = register({
+	id: "powershell.enabled",
+	type: "boolean",
+	default: false,
+	ui: {
+		tab: "tools",
+		group: "Available Tools",
+		label: "PowerShell",
+		description: "Enable the persistent PowerShell tool for the model at session start",
+	},
+});
+
+export const cfgPowerShellLoadMode = register({
+	id: "powershell.loadMode",
+	type: "enum",
+	values: ["discoverable", "essential"] as const,
+	default: "discoverable" as const,
+	ui: {
+		tab: "tools",
+		group: "PowerShell",
+		label: "PowerShell Load Mode",
+		description:
+			"How the powershell tool is presented to the model when enabled. Discoverable mounts it as a tool command inside bash (when Tool Commands is on), keeping bash as the primary top-level shell. Essential exposes it top-level alongside bash on every turn",
+		options: [
+			{
+				value: "discoverable",
+				label: "Discoverable",
+				description: "Default; mount as a bash tool command so bash stays the primary shell",
+			},
+			{
+				value: "essential",
+				label: "Essential",
+				description: "Expose top-level alongside bash on every turn",
+			},
+		],
+	},
+});
+
+export const cfgPowerShellDefaultEdition = register({
+	id: "powershell.defaultEdition",
+	type: "enum",
+	values: ["pwsh", "powershell"] as const,
+	default: "pwsh" as const,
+	ui: {
+		tab: "tools",
+		group: "PowerShell",
+		label: "Default PowerShell Edition",
+		description:
+			"Which PowerShell backend a powershell tool call uses when it doesn't request one explicitly: pwsh (PowerShell 7+) or powershell (Windows PowerShell 5.1, powershell.exe). Each edition gets its own pooled host per session, so both can run side by side",
+	},
+});
+
+export const cfgPowerShellComposerControl = register({
+	id: "powershell.composerControl",
+	type: "boolean",
+	default: false,
+	ui: {
+		tab: "tools",
+		group: "PowerShell",
+		label: "PowerShell Composer Toggle",
+		description:
+			"In the native composer bar, show a split toggle after the effort chip to switch PowerShell visibility (disc / ess / hidden) and edition (pwsh / powershell) for the current session. Works even when PowerShell is disabled at startup",
+	},
+});
+
+/** Override for the `pwsh` edition's executable; defaults to `pwsh` on PATH. The `powershell` edition always resolves `powershell.exe` and has no separate override. */
+export const cfgPowerShellShellPath = register({ id: "powershell.shellPath", type: "string", default: undefined });
+export const cfgPowerShellOutputWidth = register({ id: "powershell.outputWidth", type: "number", default: 120 });
+export const cfgPowerShellHistoryDepth = register({ id: "powershell.historyDepth", type: "number", default: 20 });
+export const cfgPowerShellIdleTtlMs = register({ id: "powershell.idleTtlMs", type: "number", default: 600_000 });
+
 /** Settings read by `resolveBuiltinToolPlan` (`tools/index.ts`); a live session reconciles its built-ins when any changes. */
 export const cfgBuiltinToolGates = combine({
 	ask: cfgAskEnabled,
@@ -1571,6 +1642,8 @@ export const cfgBuiltinToolGates = combine({
 	grep: cfgGrepEnabled,
 	launch: cfgLaunchEnabled,
 	lsp: cfgLspEnabled,
+	powershell: cfgPowerShellEnabled,
+	powershellLoadMode: cfgPowerShellLoadMode,
 	security: cfgSecurityEnabled,
 	taskMaxRecursionDepth: cfgTaskMaxRecursionDepth,
 	todo: cfgTodoEnabled,

@@ -173,8 +173,9 @@ export function draftModeView(draft: ComposerDraftMode): SegView {
 		};
 	}
 	if (draft.kind === "btw") return { spans: [span("btw", "btwMode")], look: { pieces: [{ t: "btw", s: "btwMode" }] } };
-	const s = draft.excluded ? `${draft.kind}Mode faint` : `${draft.kind}Mode`;
-	const icon = draft.kind === "python" ? "lang.python" : "lang.shell";
+	const base = draft.kind === "powershell" ? "bashMode" : `${draft.kind}Mode`;
+	const s = draft.excluded ? `${base} faint` : base;
+	const icon = draft.kind === "powershell" ? "powershell" : draft.kind === "python" ? "lang.python" : "lang.shell";
 	return { spans: [span(draft.kind, s)], look: { pieces: [{ icon, s, space: "none" }] }, icon };
 }
 

@@ -1590,12 +1590,21 @@ export class SessionTools {
 					// Preserve the exact arguments authorized by a selected or
 					// persisted ACP grant; inner handlers may mutate `args` in place.
 					const approvedCtx = (ctx ? { ...ctx, acpApprovedArgs: structuredCloneJSON(args) } : ctx) as never;
+					const isCommandTool = target.name === "bash" || target.name === "powershell";
 					const command =
-						target.name === "bash" && args && typeof args === "object" && !Array.isArray(args)
+						isCommandTool && args && typeof args === "object" && !Array.isArray(args)
 							? stringProperty(args, "command")
 							: undefined;
 					const commandContent = command
-						? [{ type: "content" as const, content: { type: "text" as const, text: `$ ${command}` } }]
+						? [
+								{
+									type: "content" as const,
+									content: {
+										type: "text" as const,
+										text: `${target.name === "powershell" ? "PS> " : "$ "}${command}`,
+									},
+								},
+							]
 						: undefined;
 					// Short-circuit on persisted decisions.
 					const persisted = cacheable ? this.#acpPermissionDecisions.get(permissionIntent.cacheKey) : undefined;
@@ -1654,7 +1663,7 @@ export class SessionTools {
 											toolCallId,
 											toolName: target.name,
 											title: permissionIntent.title,
-											...(target.name === "bash" ? { kind: "execute" } : {}),
+											...(isCommandTool ? { kind: "execute" } : {}),
 											status: "pending",
 											rawInput: args,
 											...(commandContent ? { content: commandContent } : {}),
@@ -3093,7 +3102,10 @@ export class SessionTools {
 	 * early, and a warm head stays held while the roster change rides its notices.
 	 * Unrelated selections and MCP/extension tools are preserved.
 	 */
-	reconcileBuiltinTools({ refreshPrompt = true }: { refreshPrompt?: boolean } = {}): Promise<void> {
+	reconcileBuiltinTools({
+		refreshPrompt = true,
+		repartition = false,
+	}: { refreshPrompt?: boolean; repartition?: boolean } = {}): Promise<void> {
 		return this.runToolRegistryMutation(async () => {
 			const reconcile = this.#reconcileSettingsGatedTools;
 			if (!reconcile || this.#host.isDisposed()) return;
@@ -3115,7 +3127,7 @@ export class SessionTools {
 				if (delta.toolCommands) delta.toolCommands.decorateExecution = tool => this.#wrapToolForAcpPermission(tool);
 			}
 			const hasDelta = toolCommandChanged || delta.added.length > 0 || delta.removed.length > 0;
-			if (!refreshPrompt && !hasDelta) return;
+			if (!refreshPrompt && !hasDelta && !repartition) return;
 			await this.#applyActiveToolsByName([...enabled]);
 		});
 	}

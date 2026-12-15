@@ -52,6 +52,8 @@ import type { EventBus } from "../utils/event-bus";
 import { WebSearchTool } from "../web/search";
 import type { WorkspaceTree } from "../workspace-tree";
 import { DSM_REFERENCES, type DsmReferenceOwner } from "../disasm/reference-owner";
+import { loadPowerShellTool, type PowerShellVisibility } from "./powershell";
+import type { PowerShellEdition } from "./pshost-manager";
 import { AskTool } from "./ask";
 import { AstEditTool } from "./ast-edit";
 import { AstGrepTool } from "./ast-grep";
@@ -97,6 +99,7 @@ import {
 	cfgGitlabEnabled,
 	cfgGlobEnabled,
 	cfgGrepEnabled,
+	cfgPowerShellEnabled,
 	cfgSecurityEnabled,
 	cfgTodoEnabled,
 	cfgToolsCommands,
@@ -191,6 +194,10 @@ export interface ToolSession {
 	advertiseVibeTools?: boolean;
 	/** The user approves `cfg://` writes for this session (top-level TUI session only). */
 	settingsApproval?: boolean;
+	/** Session-only PowerShell visibility override (`undefined` falls back to settings). */
+	getPowerShellVisibility?: () => PowerShellVisibility | undefined;
+	/** Session-only PowerShell default edition override (`undefined` falls back to settings). */
+	getPowerShellEdition?: () => PowerShellEdition | undefined;
 	/**
 	 * Replies render in omp's own transcript (the top-level interactive session, terminal or Tern);
 	 * false for print, RPC, ACP, and subagent sessions. See `CreateAgentSessionOptions.tuiTranscript`.
@@ -640,6 +647,7 @@ export const BUILTIN_TOOLS: Record<BuiltinToolName, ToolFactory> = {
 	read: s => new ReadTool(s),
 	security_scan: s => new SecurityScanTool(s),
 	bash: s => new BashTool(s),
+	powershell: loadPowerShellTool,
 	edit: s => new EditTool(s),
 	ast_grep: s => new AstGrepTool(s),
 	ast_edit: s => new AstEditTool(s),
@@ -857,6 +865,11 @@ async function buildBuiltinToolPlan(
 		// Without an edit tool, bash is the remaining way to modify existing files.
 		if (name === "edit") return !editDisabled;
 		if (name === "bash") return editDisabled || cfgBashEnabled.get(session.settings);
+		if (name === "powershell") {
+			const visibility = session.getPowerShellVisibility?.();
+			if (visibility !== undefined) return visibility !== "hidden";
+			return cfgPowerShellEnabled.get(session.settings);
+		}
 		if (name === "eval") return allowEval;
 		if (name === "debug") return cfgDebugEnabled.get(session.settings);
 		if (name === "todo")
