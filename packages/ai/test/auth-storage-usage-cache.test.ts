@@ -1009,6 +1009,37 @@ describe("AuthStorage usage cache: runtime usage provider registration", () => {
 		expect(await storage.usage.reports(options)).toHaveLength(1);
 	});
 
+	it("uses a first-party models.yml key with the built-in OpenCode Go adapter", async () => {
+		const route = vi.fn((_url: URL) =>
+			Response.json({
+				usage: {
+					rolling: { status: "ok", percent: 0, resetsAt: "2026-12-10T04:41:37.000Z" },
+					weekly: { status: "ok", percent: 3, resetsAt: "2026-12-14T00:00:00.000Z" },
+					monthly: { status: "ok", percent: 2, resetsAt: "2026-12-29T23:58:07.000Z" },
+				},
+			}),
+		);
+		const { storage } = await setup({ usageFetch: routedFetch(route), usageProviderResolver: undefined }, []);
+		storage.keys.setConfig("opencode-go", "OPENCODE_API_KEY");
+
+		const reports = await storage.usage.reports({
+			provider: "opencode-go",
+			baseUrlResolver: () => "https://opencode.ai/zen/go/v1",
+		});
+		expect(reports).toHaveLength(1);
+		expect(reports?.[0]?.provider).toBe("opencode-go");
+		expect(route).toHaveBeenCalledTimes(1);
+		expect(route.mock.calls[0][0].href).toBe("https://opencode.ai/zen/go/v1/usage");
+
+		expect(
+			await storage.usage.reports({
+				provider: "opencode-go",
+				baseUrlResolver: () => "https://gateway.example/v1",
+			}),
+		).toEqual([]);
+		expect(route).toHaveBeenCalledTimes(1);
+	});
+
 	it("refetches when an extension replaces its adapter but shares cached reports with another process", async () => {
 		const counters = [{ calls: 0 }, { calls: 0 }, { calls: 0 }];
 		const { store, storage: first } = await setup(noResolver, extensionRows());

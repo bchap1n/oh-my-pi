@@ -875,12 +875,14 @@ export class UsageService implements UsageApi {
 
 			if (runtimeKey || configKey !== undefined || (!oauthTokenEnv && entries.length === 0)) {
 				// A models.yml key belongs to its gateway, not necessarily to the public
-				// provider sharing its id. Only use it with an explicitly registered usage
-				// adapter. Built-in adapters can ignore baseUrl and call a fixed public host.
+				// provider sharing its id. Use it only with an explicitly registered usage
+				// adapter, or a built-in adapter that declares the configured base URL as
+				// its own first-party host.
 				if (
 					configKey !== undefined &&
 					!this.#runtimeUsageProviderOverrides.has(provider) &&
-					!this.#configuredUsageProviders.has(provider)
+					!this.#configuredUsageProviders.has(provider) &&
+					!providerImpl.acceptsConfiguredKey?.(baseUrl)
 				)
 					continue;
 				let apiKey: string | undefined;
