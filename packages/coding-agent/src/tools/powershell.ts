@@ -9,7 +9,7 @@ import powershellDescription from "../prompts/tools/powershell.md" with { type: 
 import powershellSummary from "../prompts/tools/powershell-summary.md" with { type: "text" };
 import type { ToolSession } from ".";
 import { truncateForPrompt } from "./approval";
-import { outputMeta, resolveOutputMaxColumns, resolveOutputSinkHeadBytes } from "./output-meta";
+import { outputMeta, resolveOutputMaxColumns, resolveOutputSinkWindows } from "./output-meta";
 import { resolveToCwd } from "./path-utils";
 import {
 	acquirePsHost,
@@ -158,7 +158,7 @@ export class PowerShellTool implements AgentTool<typeof powershellSchema, PowerS
 		const sink = new OutputSink({
 			onChunk: streamTailUpdates(tailBuffer, onUpdate),
 			allocateArtifact: this.session.allocateOutputArtifact,
-			headBytes: resolveOutputSinkHeadBytes(settings),
+			...resolveOutputSinkWindows(settings),
 			maxColumns: resolveOutputMaxColumns(settings),
 		});
 
