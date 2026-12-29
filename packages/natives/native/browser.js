@@ -129,6 +129,7 @@ export const PhononTts = lazyWasmClass("PhononTts");
 export const PipeStreams = lazyWasmClass("PipeStreams");
 export const PowerAssertion = lazyWasmClass("PowerAssertion");
 export const Process = lazyWasmClass("Process");
+export const PsHost = lazyWasmClass("PsHost");
 export const PtySession = lazyWasmClass("PtySession");
 export const Reader = lazyWasmClass("Reader");
 export const RunTrace = lazyWasmClass("RunTrace");
