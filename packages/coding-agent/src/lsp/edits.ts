@@ -498,7 +498,7 @@ export async function applyWorkspaceEdit(
 							try {
 								await fs.rename(newPath, holdFile);
 							} catch (error) {
-								await fs.rm(holdDir, { recursive: true, force: true }).catch(() => { });
+								await fs.rm(holdDir, { recursive: true, force: true }).catch(() => {});
 								throw error;
 							}
 							displaced = { dir: holdDir, file: holdFile };
@@ -519,7 +519,7 @@ export async function applyWorkspaceEdit(
 								if (recordFileChange) journalDelete(overwritten, recordFileChange);
 								record({ kind: "delete", uri: op.newUri });
 							}
-							await fs.rm(displaced.dir, { recursive: true, force: true }).catch(() => { });
+							await fs.rm(displaced.dir, { recursive: true, force: true }).catch(() => {});
 						}
 						throw error;
 					}
