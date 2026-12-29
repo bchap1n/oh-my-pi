@@ -578,22 +578,22 @@ export class AppFrame {
 							[
 								<icon key="icon" name={state === "recording" ? "stop" : "mic"} />,
 								state === "recording" &&
-								(nativeRendering() ? (
-									// Natively the voice as a wave and the time recorded say "recording".
-									[
-										<meter
-											key="wave"
-											role="omp.composer.dictation.wave"
-											value={() => this.dictationLevel()}
-											style="wave"
-											size="sm"
-											tone="error"
-										/>,
-										<elapsed key="time" age={0} format="clock" />,
-									]
-								) : (
-									<text key="label" text="Recording · Stop" wrap="none" />
-								)),
+									(nativeRendering() ? (
+										// Natively the voice as a wave and the time recorded say "recording".
+										[
+											<meter
+												key="wave"
+												role="omp.composer.dictation.wave"
+												value={() => this.dictationLevel()}
+												style="wave"
+												size="sm"
+												tone="error"
+											/>,
+											<elapsed key="time" age={0} format="clock" />,
+										]
+									) : (
+										<text key="label" text="Recording · Stop" wrap="none" />
+									)),
 							]
 						)}
 					</row>
