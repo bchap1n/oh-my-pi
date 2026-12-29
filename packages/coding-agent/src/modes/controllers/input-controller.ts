@@ -208,7 +208,7 @@ interface PasteHold {
 
 /** A hold kept until the paste settles: loading chips do not release it, cancelling the paste does. */
 function holdUntilSettled(hold: PasteHold): PasteHold {
-	return { release: () => { }, signal: hold.signal };
+	return { release: () => {}, signal: hold.signal };
 }
 
 /** Longest a pasted video's probe and preview may take before its path lands as text instead. */
@@ -379,7 +379,7 @@ export class InputController {
 			readMacFileUrls: readMacFileUrlsFromClipboard,
 			isTerminalLocal: isClipboardTerminalLocal,
 		},
-	) { }
+	) {}
 
 	/** Resolve the current tiny role at use time so project/session reloads cannot leave a stale model. */
 	#resolveTinyTitleLocalModelKey(): string | undefined {
@@ -1703,11 +1703,11 @@ export class InputController {
 		richText?: readonly RichTextPart[],
 	): Promise<
 		| {
-			text: string;
-			images?: ImageContent[];
-			imageLinks?: (string | undefined)[];
-			richText?: readonly RichTextPart[];
-		}
+				text: string;
+				images?: ImageContent[];
+				imageLinks?: (string | undefined)[];
+				richText?: readonly RichTextPart[];
+		  }
 		| undefined
 	> {
 		const masked = this.ctx.session.obfuscator?.obfuscate(text) ?? text;
@@ -2650,7 +2650,7 @@ export class InputController {
 		// while the session waits on an unresolved Promise. Keep the event loop alive across
 		// SIGSTOP so it can deliver SIGCONT; without this handle Bun exits successfully
 		// immediately after `fg` instead of resuming (issue #8585).
-		const suspendKeepalive = setInterval(() => { }, 2 ** 30);
+		const suspendKeepalive = setInterval(() => {}, 2 ** 30);
 		// `suspend` hands the terminal back (normal mode) before the signal so the parent shell
 		// sees a sane terminal state, and takes it back once the process continues.
 		void this.ctx
@@ -2953,8 +2953,8 @@ export class InputController {
 				const [first, ...rest] = messages;
 				const followUps: PromptFollowUp[] | undefined = rest.length
 					? rest.map(item =>
-						item.richText ? { text: item.text, richText: item.richText, images: item.images } : item.text,
-					)
+							item.richText ? { text: item.text, richText: item.richText, images: item.images } : item.text,
+						)
 					: undefined;
 				const disposeRest = rest.map(message =>
 					this.ctx.recordLocalSubmission(message.text, message.images?.length ?? 0, message.richText),
@@ -3342,16 +3342,16 @@ export class InputController {
 		const combined: RichText =
 			options?.queued && (queuedDraft || !flattenRichText(draft).length)
 				? formatQueuedRichText(
-					queuedDraft
-						? [...restored, ...splitQueuedRichText(stripDraftPrefix(flattenRichText(draft), 2) ?? [])]
-						: restored,
-				)
+						queuedDraft
+							? [...restored, ...splitQueuedRichText(stripDraftPrefix(flattenRichText(draft), 2) ?? [])]
+							: restored,
+					)
 				: [
-					...(options?.keepQueuePrefix
-						? [formatQueuedRichText(restored)]
-						: restored.flatMap((rich, index) => (index ? ["\n\n", rich] : [rich]))),
-					...(flattenRichText(draft).length ? ["\n\n", draft] : []),
-				];
+						...(options?.keepQueuePrefix
+							? [formatQueuedRichText(restored)]
+							: restored.flatMap((rich, index) => (index ? ["\n\n", rich] : [rich]))),
+						...(flattenRichText(draft).length ? ["\n\n", draft] : []),
+					];
 		composer.setRichText(combined, images, links);
 		this.ctx.updatePendingMessagesDisplay();
 		return entries.length;
@@ -3403,9 +3403,9 @@ export class InputController {
 	async #landAttachment(load: AttachmentLoad, imageData: ImageContent, source?: ImageAttachmentSource): Promise<void> {
 		const image: ImageContent = source
 			? tagImageAttachmentSource(imageData, source.path, source.kind, {
-				keptPath: source.keptPath,
-				videoId: source.videoId,
-			})
+					keptPath: source.keptPath,
+					videoId: source.videoId,
+				})
 			: { type: "image", data: imageData.data, mimeType: imageData.mimeType };
 		// The source URL stays on the image for the model; the chip opens the file itself,
 		// or a stable blob copy of the original bytes behind an internal URL (else the payload).
@@ -3823,7 +3823,7 @@ export class InputController {
 						const image = await pending;
 						return image ? this.#attachPromptImage(target, image, unsupportedMessage, sourcePath) : false;
 					});
-					attaching = attached.catch(() => { });
+					attaching = attached.catch(() => {});
 					return attached;
 				},
 				pasteText: text => {
@@ -3975,7 +3975,7 @@ export class InputController {
 		const text = this.clipboard.readText();
 		const fileUrls = this.clipboard.readMacFileUrls?.();
 		// The paste may skip a read (a text-only prompt skips the image): none surfaces as an unhandled rejection.
-		for (const read of [image, text, fileUrls]) read?.catch(() => { });
+		for (const read of [image, text, fileUrls]) read?.catch(() => {});
 		return {
 			readImage: () => image,
 			readText: () => text,
@@ -4025,8 +4025,8 @@ export class InputController {
 			// Settle-mark the shared promise so a later image throw (which skips
 			// the text await below) can never surface as an unhandled rejection.
 			textPromise.then(
-				() => { },
-				() => { },
+				() => {},
+				() => {},
 			);
 			if (!modalFocus && this.#copiedRichText) {
 				const copied = this.#clipboardDocument((await textPromise).replace(/\r\n?/g, "\n"));
