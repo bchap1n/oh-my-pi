@@ -544,7 +544,7 @@ impl HostCore {
 		for descendant in &seen {
 			if matches!(descendant.status(), core_process::ProcessStatus::Running) {
 				let _ = descendant
-					.terminate_tree(false, 0, 5_000, core_cancel::CancelToken::default())
+					.terminate_tree(false, false, 0, 5_000, core_cancel::CancelToken::default())
 					.await;
 			}
 		}
@@ -568,7 +568,7 @@ impl HostCore {
 					&& matches!(process.status(), core_process::ProcessStatus::Running)
 				{
 					let _ = process
-						.terminate_tree(false, 0, 5_000, core_cancel::CancelToken::default())
+						.terminate_tree(false, false, 0, 5_000, core_cancel::CancelToken::default())
 						.await;
 				}
 			}
@@ -822,7 +822,7 @@ impl HostCore {
 						.map_or_else(Vec::new, core_process::Process::live_descendants);
 					if let Some(process) = process {
 						let _ = process
-							.terminate_tree(true, 0, 5_000, core_cancel::CancelToken::default())
+							.terminate_tree(true, false, 0, 5_000, core_cancel::CancelToken::default())
 							.await;
 					}
 					// The pool releases this dead host by `alive` check alone —
@@ -836,7 +836,7 @@ impl HostCore {
 					self.kill_windows_job();
 					for descendant in descendants {
 						let _ = descendant
-							.terminate_tree(false, 0, 5_000, core_cancel::CancelToken::default())
+							.terminate_tree(false, false, 0, 5_000, core_cancel::CancelToken::default())
 							.await;
 					}
 					self.reap_seen_descendants().await;
@@ -1257,7 +1257,7 @@ impl PsHost {
 				.await;
 			if matches!(process.status(), core_process::ProcessStatus::Running) {
 				let _ = process
-					.terminate_tree(true, 0, 5_000, core_cancel::CancelToken::default())
+					.terminate_tree(true, false, 0, 5_000, core_cancel::CancelToken::default())
 					.await;
 				// The root never exited within the grace window and had to be
 				// hard-killed. On POSIX, `terminate_tree(group=true)` already
@@ -1296,7 +1296,7 @@ impl PsHost {
 				self.core.kill_windows_job();
 				for child in descendants_before_exit {
 					let _ = child
-						.terminate_tree(false, 0, 5_000, core_cancel::CancelToken::default())
+						.terminate_tree(false, false, 0, 5_000, core_cancel::CancelToken::default())
 						.await;
 				}
 				self.core.reap_seen_descendants().await;
@@ -1521,14 +1521,14 @@ async fn run_sidecar(core: &Arc<HostCore>, req_rx: mpsc::UnboundedReceiver<Vec<u
 				.map_or_else(Vec::new, core_process::Process::live_descendants);
 			if let Some(process) = process {
 				let _ = process
-					.terminate_tree(true, 0, 5_000, core_cancel::CancelToken::default())
+					.terminate_tree(true, false, 0, 5_000, core_cancel::CancelToken::default())
 					.await;
 			}
 			core.kill_windows_job();
 			let _ = child.start_kill();
 			for descendant in descendants {
 				let _ = descendant
-					.terminate_tree(false, 0, 5_000, core_cancel::CancelToken::default())
+					.terminate_tree(false, false, 0, 5_000, core_cancel::CancelToken::default())
 					.await;
 			}
 			// Descendants recorded after earlier execs, whose wrappers may have
