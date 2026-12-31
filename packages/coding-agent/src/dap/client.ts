@@ -114,7 +114,7 @@ export class DapClient {
 			cwd,
 			stdin: "pipe",
 			env,
-			detached: true,
+			detached: adapter.detached,
 		});
 		// The debuggee runs under the adapter and inherits its score.
 		raiseOomScore(proc.pid);
