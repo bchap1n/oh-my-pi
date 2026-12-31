@@ -412,10 +412,13 @@ import {
 	cfgArchiveEnabled,
 	cfgCommitEnabled,
 	cfgComputerEnabled,
+	cfgPowerShellComposerControl,
+	cfgPowerShellShellPath,
 	cfgRatchetEnabled,
 	cfgReadToolResultPreview,
 	cfgTasksTodoClearDelay,
 } from "../tools/settings";
+import { hasPowerShellRuntime, type PowerShellSessionState } from "../tools/powershell";
 import { cfgTaskShowResolvedModelBadge, cfgWorktreeOnExit, cfgWorktreeOnStart } from "../task/settings";
 import { cfgMcpRenderMarkdownResults } from "../mcp/settings";
 import {
@@ -965,6 +968,7 @@ export class InteractiveMode implements InteractiveModeContext {
 	pythonRun: ExecRun | undefined = undefined;
 	isPythonMode = false;
 	isBtwMode = false;
+	isPowerShellMode = false;
 	streaming: AssistantView | undefined = undefined;
 	streamingMessage: AssistantMessage | undefined = undefined;
 	lastAssistantUsage: Usage | undefined = undefined;
@@ -2166,6 +2170,20 @@ export class InteractiveMode implements InteractiveModeContext {
 		this.#eventBusUnsubscribers.push(cfgComposerProviderIcon.listen(settings, on => showProviderIcon.set(on)));
 		const bar = signal(cfgComposerBar.get(settings));
 		this.#eventBusUnsubscribers.push(cfgComposerBar.listen(settings, items => bar.set(items)));
+		const showPowerShellControl = signal(cfgPowerShellComposerControl.get(settings));
+		this.#eventBusUnsubscribers.push(
+			cfgPowerShellComposerControl.listen(settings, on => showPowerShellControl.set(on)),
+		);
+		const powerShellAvailable = signal(false);
+		const refreshPowerShellRuntime = () => {
+			void hasPowerShellRuntime(settings).then(available => powerShellAvailable.set(available));
+		};
+		refreshPowerShellRuntime();
+		this.#eventBusUnsubscribers.push(cfgPowerShellShellPath.listen(settings, refreshPowerShellRuntime));
+		const powerShellState = signal<PowerShellSessionState>(this.session.getPowerShellState());
+		this.#eventBusUnsubscribers.push(
+			this.session.onPowerShellStateChange(() => powerShellState.set(this.session.getPowerShellState())),
+		);
 		const showUsage = () => void this.handleUsageCommand();
 		let choices: { session: AgentViewSession; model?: Model; levels: readonly string[] } | undefined;
 		this.#frame.setStatusLine(this.statusLine, {
@@ -2190,9 +2208,12 @@ export class InteractiveMode implements InteractiveModeContext {
 				"status.tree": () => void this.showTreeSelector(),
 				"thinking.cycle": () => this.#inputController.cycleThinkingFromComposer(),
 				"thinking.set": value => this.#inputController.setThinkingFromComposer(value),
+				"powershell.cycle": () => void this.session.cyclePowerShellVisibility(),
+				"powershell.edition": () => this.session.togglePowerShellEdition(),
 				"session.move": dir => void this.handleMoveCommand(dir),
 				"dictation.toggle": () => void this.#toggleComposerDictation(),
 			},
+			powershell: () => (showPowerShellControl() && powerShellAvailable() ? powerShellState() : undefined),
 			rate: () => (showRate() ? this.statusLine.composerRate() : undefined),
 			providerIcon: showProviderIcon,
 			bar,
@@ -4235,7 +4256,15 @@ export class InteractiveMode implements InteractiveModeContext {
 	updateEditorBorderColor(): void {
 		const accentEnabled = !isSettingsInitialized() || cfgStatusLineSessionAccent.get(settings) !== false;
 		const sessionName = accentEnabled ? this.sessionManager.getSessionName() : undefined;
-		const inputMode = this.isBashMode ? "bash" : this.isPythonMode ? "python" : this.isBtwMode ? "btw" : undefined;
+		const inputMode = this.isBashMode
+			? "bash"
+			: this.isPowerShellMode
+				? "powershell"
+				: this.isPythonMode
+					? "python"
+					: this.isBtwMode
+						? "btw"
+						: undefined;
 		const color = composerBorderColor({
 			inputMode,
 			vimMode: this.composer.vimMode(),
@@ -4274,11 +4303,13 @@ export class InteractiveMode implements InteractiveModeContext {
 						: working !== undefined,
 			...(this.isBashMode
 				? { shell: { kind: "bash", excluded: draft.startsWith("!!") } }
-				: this.isPythonMode
-					? { shell: { kind: "python", excluded: draft.startsWith("$$") } }
-					: this.isBtwMode
-						? { shell: { kind: "btw", excluded: false } }
-						: {}),
+				: this.isPowerShellMode
+					? { shell: { kind: "powershell", excluded: draft.startsWith("%%") } }
+					: this.isPythonMode
+						? { shell: { kind: "python", excluded: draft.startsWith("$$") } }
+						: this.isBtwMode
+							? { shell: { kind: "btw", excluded: false } }
+							: {}),
 			...(untrack(() => this.isBtwFocused) ? { btw: true } : {}),
 			...(tangent !== undefined ? { tangent } : {}),
 			...(viewing ? { viewing } : {}),
@@ -8103,6 +8134,10 @@ export class InteractiveMode implements InteractiveModeContext {
 
 	handlePythonCommand(code: string, excludeFromContext?: boolean): Promise<void> {
 		return this.#commandController.handlePythonCommand(code, excludeFromContext);
+	}
+
+	handlePowerShellCommand(command: string, excludeFromContext?: boolean): Promise<void> {
+		return this.#commandController.handlePowerShellCommand(command, excludeFromContext);
 	}
 
 	async handleMCPCommand(text: string): Promise<void> {
